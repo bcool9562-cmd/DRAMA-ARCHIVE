@@ -125,7 +125,8 @@ function LightboxViewer({
       onClick={onClose}
     >
       <button
-        className="absolute right-6 top-6 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/20 transition hover:bg-white/20 active:scale-95 cursor-pointer touch-manipulation"
+        aria-label="Close lightbox"
+        className="absolute right-6 top-6 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 backdrop-blur-md text-white transition hover:bg-black/60 active:scale-95 cursor-pointer touch-manipulation"
         onClick={onClose}
       >
         <X size={20} />
@@ -493,21 +494,20 @@ function DramaPage({
           {canGoBack ? (
             <button
               onClick={onBack}
-              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl px-3 py-1.5 text-xs font-semibold text-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)] hover:bg-white/[0.14] active:scale-95 transition cursor-pointer touch-manipulation select-none"
+              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-black/45 backdrop-blur-md hover:bg-black/60 px-3 py-1.5 text-sm font-medium text-white active:scale-95 transition-colors cursor-pointer touch-manipulation select-none"
             >
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-white">
-                <ChevronLeft size={13} strokeWidth={2.5} />
-              </span>
-              <span className="max-w-[130px] truncate">{backLabel}</span>
+              <ChevronLeft size={16} strokeWidth={2.2} />
+              <span className="max-w-[140px] truncate">{backLabel}</span>
             </button>
           ) : (
             <div />
           )}
           <button
             onClick={canGoBack ? onBack : onClose}
-            className="pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl text-white/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)] hover:bg-white/[0.14] hover:text-white active:scale-90 transition cursor-pointer touch-manipulation"
+            aria-label="Close"
+            className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full bg-black/45 backdrop-blur-md hover:bg-black/60 text-white active:scale-90 transition cursor-pointer touch-manipulation"
           >
-            <X size={17} strokeWidth={2.2} />
+            <X size={16} strokeWidth={2.2} />
           </button>
         </div>
       </div>
@@ -572,48 +572,40 @@ function DramaPage({
             </div>
           </div>
 
-          {/* Metadata Ribbon */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 scrollbar-hide text-xs font-semibold animate-modal-section-2">
-            {regionBadge && (
-              <span className="flex-shrink-0 rounded-full bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/[0.12] px-3.5 py-1 text-white shadow-sm">
-                {regionBadge}
-              </span>
-            )}
+          {/* Clean Editorial Metadata Line */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-6 text-sm font-medium text-white/70 animate-modal-section-2">
+            {regionBadge && <span>{regionBadge}</span>}
             {drama.network && (
               <>
-                <span className="text-white/30">•</span>
-                <span className="flex-shrink-0 rounded-full bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/[0.10] px-3.5 py-1 text-white/90">
-                  {drama.network}
-                </span>
+                {regionBadge && <span className="text-white/30">·</span>}
+                <span>{drama.network}</span>
               </>
             )}
             {drama.releaseYear > 0 && (
               <>
-                <span className="text-white/30">•</span>
-                <span className="flex-shrink-0 rounded-full bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/[0.10] px-3.5 py-1 text-white/80">
-                  {drama.releaseYear}
-                </span>
+                {(regionBadge || drama.network) && <span className="text-white/30">·</span>}
+                <span>{drama.releaseYear}</span>
               </>
             )}
             {drama.rating > 0 && (
               <>
-                <span className="text-white/30">•</span>
-                <span className="flex-shrink-0 flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-500/40 px-3 py-1 text-amber-400 font-bold shadow-[0_0_10px_rgba(245,158,11,0.25)]">
-                  <Star size={11} className="fill-amber-400 text-amber-400" />
+                {(regionBadge || drama.network || drama.releaseYear > 0) && (
+                  <span className="text-white/30">·</span>
+                )}
+                <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
+                  <Star size={13} className="fill-amber-400 text-amber-400" />
                   {drama.rating.toFixed(1)}
                 </span>
               </>
             )}
-            <span className="text-white/30">•</span>
-            <span className="flex-shrink-0 rounded-full bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/[0.10] px-3.5 py-1 text-white/80">
-              {episodesLabel}
-            </span>
+            {(regionBadge || drama.network || drama.releaseYear > 0 || drama.rating > 0) && (
+              <span className="text-white/30">·</span>
+            )}
+            <span>{episodesLabel}</span>
             {drama.runtime && (
               <>
-                <span className="text-white/30">•</span>
-                <span className="flex-shrink-0 rounded-full bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/[0.08] px-3.5 py-1 text-white/60">
-                  {drama.runtime} min/ep
-                </span>
+                <span className="text-white/30">·</span>
+                <span>{drama.runtime} min/ep</span>
               </>
             )}
           </div>
@@ -699,12 +691,15 @@ function DramaPage({
           {/* Genres */}
           {drama.genres && drama.genres.length > 0 && (
             <div className="mb-6 animate-modal-section-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2.5">Genres</h3>
-              <div className="flex flex-wrap gap-2">
-                {drama.genres.map(g => (
-                  <span key={g} className="rounded-full bg-[#181820] border border-white/[0.12] px-4 py-1.5 text-[13px] font-semibold text-white shadow-sm hover:-translate-y-1 hover:scale-[1.04] active:scale-95 transition-all duration-250 ease-out cursor-default select-none">{g}</span>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2">Genres</h3>
+              <p className="text-sm font-medium text-white/85">
+                {drama.genres.map((g, idx) => (
+                  <span key={g}>
+                    {idx > 0 && <span className="text-white/30 mx-2">·</span>}
+                    {g}
+                  </span>
                 ))}
-              </div>
+              </p>
             </div>
           )}
 
@@ -712,9 +707,9 @@ function DramaPage({
           {drama.tags && drama.tags.length > 0 && (
             <div className="mb-6 animate-modal-section-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2.5">Themes & Tags</h3>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {drama.tags.slice(0, 14).map(t => (
-                  <span key={t} className="rounded-full bg-[#181820]/80 border border-white/[0.08] px-3.5 py-1 text-xs font-medium text-white/80 hover:-translate-y-1 hover:scale-[1.04] active:scale-95 transition-all duration-250 ease-out cursor-default select-none">{toTitleCase(t)}</span>
+                  <span key={t} className="rounded-md bg-white/[0.05] hover:bg-white/[0.09] px-2.5 py-1 text-xs font-medium text-white/70 border-0 transition-colors cursor-default select-none">{toTitleCase(t)}</span>
                 ))}
               </div>
             </div>
@@ -723,10 +718,10 @@ function DramaPage({
           {/* Synopsis */}
           {drama.synopsis && (
             <div className="mb-7 animate-modal-section-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2.5">Storyline</h3>
-              <div className="rounded-[24px] bg-[#101017] border border-white/[0.08] p-5 leading-relaxed text-[15px] text-white/85 shadow-lg">
-                <p>{drama.synopsis}</p>
-              </div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2">Storyline</h3>
+              <p className="text-[15px] leading-relaxed text-white/80 max-w-2xl">
+                {drama.synopsis}
+              </p>
             </div>
           )}
 
@@ -738,16 +733,15 @@ function DramaPage({
           {/* Gallery — Stills & Posters */}
           {allImages.length > 0 && (
             <div className="mb-7 animate-modal-section-5">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-baseline">
-                  <h3 className="text-sm font-bold tracking-tight text-white">Stills & Posters</h3>
-                  <span className="text-xs text-white/45 font-normal ml-1.5">{allImages.length}</span>
-                </div>
+              <div className="mb-3">
                 <button
+                  type="button"
                   onClick={() => onPushPhotos(tmdbId, drama.title, allImages)}
-                  className="w-8 h-8 rounded-full bg-[#14141e] hover:bg-white/[0.18] max-md:backdrop-blur-none md:backdrop-blur-2xl border border-white/20 shadow-sm flex items-center justify-center text-white active:scale-90 transition cursor-pointer touch-manipulation"
+                  className="group inline-flex items-center gap-1.5 text-left cursor-pointer touch-manipulation"
                 >
-                  <ChevronRight size={15} strokeWidth={2.4} />
+                  <h3 className="text-sm font-bold tracking-tight text-white">Stills & Posters</h3>
+                  <span className="text-xs text-white/40 font-normal">{allImages.length}</span>
+                  <ChevronRight className="w-4 h-4 text-white/45 group-hover:text-white group-hover:translate-x-0.5 transition" />
                 </button>
               </div>
               <div className="flex gap-3 overflow-x-auto pb-3 scrollbar-hide -mx-6 px-6" style={{ WebkitOverflowScrolling: 'touch' }}>
@@ -813,7 +807,7 @@ function DramaPage({
                           alt={d.name}
                           fill
                           loading="lazy"
-                          className="object-cover"
+                          className="object-cover object-top"
                           fallbackText="?"
                         />
                       </div>
@@ -830,16 +824,15 @@ function DramaPage({
           {/* Cast */}
           {drama.cast && drama.cast.length > 0 && (
             <div className="mb-8 animate-modal-section-5">
-              <div className="flex items-center justify-between mb-3.5">
-                <div className="flex items-baseline">
-                  <h3 className="text-sm font-bold tracking-tight text-white">Main & Supporting Cast</h3>
-                  <span className="text-xs text-white/45 font-normal ml-1.5">{drama.cast.length}</span>
-                </div>
+              <div className="mb-3.5">
                 <button
+                  type="button"
                   onClick={() => onPushCast(tmdbId, drama.title, drama.cast!, drama.directors || [])}
-                  className="w-8 h-8 rounded-full bg-[#14141e] hover:bg-white/[0.18] max-md:backdrop-blur-none md:backdrop-blur-2xl border border-white/20 shadow-sm flex items-center justify-center text-white active:scale-90 transition cursor-pointer touch-manipulation"
+                  className="group inline-flex items-center gap-1.5 text-left cursor-pointer touch-manipulation"
                 >
-                  <ChevronRight size={15} strokeWidth={2.4} />
+                  <h3 className="text-sm font-bold tracking-tight text-white">Main & Supporting Cast</h3>
+                  <span className="text-xs text-white/40 font-normal">{drama.cast.length}</span>
+                  <ChevronRight className="w-4 h-4 text-white/45 group-hover:text-white group-hover:translate-x-0.5 transition" />
                 </button>
               </div>
               <div className="flex gap-4 overflow-x-auto pb-3 scrollbar-hide -mx-6 px-6" style={{ WebkitOverflowScrolling: 'touch' }}>
@@ -857,7 +850,7 @@ function DramaPage({
                           alt={c.name}
                           fill
                           loading="lazy"
-                          className="object-cover"
+                          className="object-cover object-top"
                           fallbackText="?"
                         />
                       ) : (
@@ -965,25 +958,24 @@ function PersonPage({ personId, personCache, backLabel, canGoBack, onBack, onClo
       </div>
 
       {/* Nav bar */}
-      <div className="relative z-10 flex items-center justify-between px-4 pt-2 pb-0 min-h-[44px]">
+      <div className="relative z-10 flex items-center justify-between px-5 pt-3 pb-1 min-h-[44px]">
         {canGoBack ? (
           <button
             onClick={onBack}
-            className="flex items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl px-3 py-1.5 text-xs font-semibold text-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)] hover:bg-white/[0.14] active:scale-95 transition cursor-pointer touch-manipulation select-none"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-white/75 hover:text-white transition-colors active:scale-95 cursor-pointer touch-manipulation select-none"
           >
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-white">
-              <ChevronLeft size={13} strokeWidth={2.5} />
-            </span>
-            <span className="max-w-[120px] truncate">{backLabel}</span>
+            <ChevronLeft size={16} strokeWidth={2.2} />
+            <span className="max-w-[160px] truncate">{backLabel}</span>
           </button>
         ) : (
           <div />
         )}
         <button
           onClick={canGoBack ? onBack : onClose}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl text-white/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)] hover:bg-white/[0.14] hover:text-white active:scale-90 transition cursor-pointer touch-manipulation"
+          aria-label="Close"
+          className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/75 hover:text-white flex items-center justify-center transition active:scale-90 cursor-pointer touch-manipulation"
         >
-          <X size={17} strokeWidth={2.2} />
+          <X size={16} strokeWidth={2.2} />
         </button>
       </div>
 
@@ -1017,7 +1009,7 @@ function PersonPage({ personId, personCache, backLabel, canGoBack, onBack, onClo
                   size="w185"
                   alt={person.name}
                   fill
-                  className="object-cover"
+                  className="object-cover object-top"
                   sizes="80px"
                   loading="lazy"
                   fallbackText="?"
@@ -1139,23 +1131,22 @@ function PhotosGridPage({
       <div className="relative z-10 flex justify-center pt-3 pb-0">
         <div className="h-1.5 w-12 rounded-full bg-white/25" />
       </div>
-      <div className="relative z-10 flex items-center justify-between px-4 pt-2 pb-0 min-h-[44px]">
+      <div className="relative z-10 flex items-center justify-between px-5 pt-3 pb-1 min-h-[44px]">
         {canGoBack ? (
           <button
             onClick={onBack}
-            className="flex items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl px-3 py-1.5 text-xs font-semibold text-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)] hover:bg-white/[0.14] active:scale-95 transition cursor-pointer touch-manipulation select-none"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-white/75 hover:text-white transition-colors active:scale-95 cursor-pointer touch-manipulation select-none"
           >
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-white">
-              <ChevronLeft size={13} strokeWidth={2.5} />
-            </span>
-            <span className="max-w-[120px] truncate">{backLabel}</span>
+            <ChevronLeft size={16} strokeWidth={2.2} />
+            <span className="max-w-[160px] truncate">{backLabel}</span>
           </button>
         ) : <div />}
         <button
           onClick={canGoBack ? onBack : onClose}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl text-white/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)] hover:bg-white/[0.14] hover:text-white active:scale-90 transition cursor-pointer touch-manipulation"
+          aria-label="Close"
+          className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/75 hover:text-white flex items-center justify-center transition active:scale-90 cursor-pointer touch-manipulation"
         >
-          <X size={17} strokeWidth={2.2} />
+          <X size={16} strokeWidth={2.2} />
         </button>
       </div>
       <div className="px-5 pt-3 pb-2">
@@ -1206,23 +1197,22 @@ function CastGridPage({
       <div className="relative z-10 flex justify-center pt-3 pb-0">
         <div className="h-1.5 w-12 rounded-full bg-white/25" />
       </div>
-      <div className="relative z-10 flex items-center justify-between px-4 pt-2 pb-0 min-h-[44px]">
+      <div className="relative z-10 flex items-center justify-between px-5 pt-3 pb-1 min-h-[44px]">
         {canGoBack ? (
           <button
             onClick={onBack}
-            className="flex items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl px-3 py-1.5 text-xs font-semibold text-white/90 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)] hover:bg-white/[0.14] active:scale-95 transition cursor-pointer touch-manipulation select-none"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-white/75 hover:text-white transition-colors active:scale-95 cursor-pointer touch-manipulation select-none"
           >
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-white">
-              <ChevronLeft size={13} strokeWidth={2.5} />
-            </span>
-            <span className="max-w-[120px] truncate">{backLabel}</span>
+            <ChevronLeft size={16} strokeWidth={2.2} />
+            <span className="max-w-[160px] truncate">{backLabel}</span>
           </button>
         ) : <div />}
         <button
           onClick={canGoBack ? onBack : onClose}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-[#14141e] max-md:backdrop-blur-none md:backdrop-blur-xl text-white/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)] hover:bg-white/[0.14] hover:text-white active:scale-90 transition cursor-pointer touch-manipulation"
+          aria-label="Close"
+          className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/75 hover:text-white flex items-center justify-center transition active:scale-90 cursor-pointer touch-manipulation"
         >
-          <X size={17} strokeWidth={2.2} />
+          <X size={16} strokeWidth={2.2} />
         </button>
       </div>
       <div className="px-5 pt-3 pb-2">
@@ -1251,7 +1241,7 @@ function CastGridPage({
                         alt={d.name}
                         fill
                         loading="lazy"
-                        className="object-cover"
+                        className="object-cover object-top"
                         fallbackText="?"
                       />
                     </div>
@@ -1263,22 +1253,23 @@ function CastGridPage({
           </div>
         )}
         <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-3">Cast</h3>
-        <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-3.5">
           {cast.map(c => (
             <button
               key={`${c.id}-${c.order}`}
               onClick={() => onPersonClick(c.id, c.name)}
               className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform duration-150 cursor-pointer touch-manipulation select-none text-center"
             >
-              <div className="relative h-24 w-full overflow-hidden rounded-[18px] border border-white/[0.12] bg-[#161620]">
+              <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[16px] bg-[#161620]">
                 {c.profile_path ? (
                   <SafeImage
-                    src={resolveImageUrl(c.profile_path, 'w185')}
-                    size="w185"
+                    src={resolveImageUrl(c.profile_path, 'w342')}
+                    size="w342"
                     alt={c.name}
                     fill
+                    sizes="(max-width: 640px) 30vw, 150px"
                     loading="lazy"
-                    className="object-cover"
+                    className="object-cover object-top"
                     fallbackText="?"
                   />
                 ) : <div className="flex h-full w-full items-center justify-center text-white/20 text-xs">?</div>}

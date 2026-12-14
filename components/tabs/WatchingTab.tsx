@@ -50,9 +50,9 @@ export default function WatchingTab({ onOpenDrama, activeCount }: WatchingTabPro
 
   if (dramas.length === 0) {
     return (
-      <div className="relative flex min-h-[calc(100vh-140px)] flex-col items-center justify-center px-6 py-12 text-center">
-        <div className="flex h-20 w-20 items-center justify-center rounded-3xl border border-white/[0.14] bg-white/[0.06] shadow-xl backdrop-blur-md mb-4">
-          <Play size={32} className="text-purple-400/70 ml-1" />
+      <div className="relative min-h-[calc(100vh-4rem)] w-full bg-[#09090b] flex flex-col items-center justify-center px-6 py-12 text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/[0.04] mb-4">
+          <Play size={28} className="text-white/60 ml-0.5" />
         </div>
         <h3 className="text-lg font-bold text-white tracking-tight">No Dramas in Progress</h3>
         <p className="mt-1 text-sm text-white/45 max-w-xs">
@@ -63,18 +63,17 @@ export default function WatchingTab({ onOpenDrama, activeCount }: WatchingTabPro
   }
 
   return (
-    <div className="relative w-full max-w-7xl mx-auto px-6 sm:px-10 py-6 pb-24 flex flex-col gap-6">
-      <div className="relative z-10 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full border border-purple-400/30 bg-purple-500/15 text-purple-400 shadow-lg shadow-purple-500/20 backdrop-blur-md">
-            <Play size={18} className="fill-purple-400 ml-0.5" />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold tracking-tight text-white">Currently Watching</h2>
-            <p className="text-xs text-white/40">Active series & upcoming episodes</p>
+    <div className="relative min-h-[calc(100vh-4rem)] w-full bg-[#09090b]">
+      <div className="relative w-full max-w-7xl mx-auto px-6 sm:px-10 py-6 pb-24 flex flex-col gap-6">
+        <div className="relative z-10 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Play size={20} strokeWidth={2} className="text-white/80 flex-shrink-0" />
+            <div>
+              <h2 className="text-xl font-bold tracking-tight text-white">Currently Watching</h2>
+              <p className="text-xs text-white/45">Active series & upcoming episodes</p>
+            </div>
           </div>
         </div>
-      </div>
 
       <div
         key={`watching-grid-${activeCount ?? 0}`}
@@ -107,6 +106,7 @@ export default function WatchingTab({ onOpenDrama, activeCount }: WatchingTabPro
             }
           />
         ))}
+        </div>
       </div>
     </div>
   )

@@ -67,9 +67,10 @@ export default function PersonProfileSheet({
         {/* Close button */}
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/70 hover:bg-white/20 hover:text-white transition cursor-pointer"
+          aria-label="Close"
+          className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-white/75 hover:bg-white/[0.12] hover:text-white transition cursor-pointer"
         >
-          <X size={15} />
+          <X size={16} strokeWidth={2.2} />
         </button>
 
         {loading ? (
@@ -86,7 +87,7 @@ export default function PersonProfileSheet({
                     src={tmdbThumb(person.profile_path)}
                     alt={person.name}
                     fill
-                    className="object-cover"
+                    className="object-cover object-top"
                     sizes="80px"
                     loading="lazy"
                   />

@@ -231,15 +231,16 @@ export default function AppShell() {
   }
 
   const modalOpen = navDepth > 0 || navStack.length > 0
+  const isListTab = activeTab === 'watchlist' || activeTab === 'watching' || activeTab === 'finished'
   const postersWithImages = savedDramas.filter(d => d.poster_url)
   const ambientArt1 = postersWithImages[0]?.poster_url || null
   const ambientArt2 = postersWithImages[1]?.poster_url || postersWithImages[0]?.poster_url || null
 
   return (
-    <div className={`bg-[#050507] relative min-h-screen overflow-x-hidden text-white ${modalOpen ? 'overflow-hidden' : ''}`}>
+    <div className={`${isListTab ? 'bg-[#09090b]' : 'bg-[#050507]'} relative min-h-screen overflow-x-hidden text-white ${modalOpen ? 'overflow-hidden' : ''}`}>
       <ToastContainer />
 
-      {/* ── Ambient Background Layer System: ALL backgrounds stay permanently mounted in DOM and cross-fade smoothly ── */}
+      {/* ── Ambient Background Layer System: ONLY Explore (search) has aurora/ambient canvas; list tabs stay flat #09090b ── */}
       {/* 1. Home (Search) Top-Left Purple-Teal Aurora Bloom */}
       <div
         key={`home-aurora-${tabSwitchCounts.search}`}
@@ -248,7 +249,7 @@ export default function AppShell() {
         } ${
           activeTab === 'search'
             ? 'opacity-100 animate-aurora-sweep'
-            : 'opacity-0 scale-[0.08] transition-opacity duration-700 ease-in-out'
+            : 'opacity-0 scale-[0.08] pointer-events-none transition-opacity duration-700 ease-in-out'
         }`}
         style={{
           transformOrigin: '0% 0%',
@@ -260,64 +261,33 @@ export default function AppShell() {
         }}
       />
 
-      {/* 2. Watchlist Ambient Sky-Blue Glow */}
-      <div
-        className={`pointer-events-none fixed inset-0 z-0 overflow-hidden transition-opacity duration-700 ease-in-out ${
-          modalOpen ? 'max-md:invisible max-md:pointer-events-none' : ''
-        } ${
-          activeTab === 'watchlist' ? 'opacity-100' : 'opacity-0'
-        }`}
-      >
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.18),_transparent_65%)]" />
-      </div>
-
-      {/* 3. Watching Ambient Purple Glow */}
-      <div
-        className={`pointer-events-none fixed inset-0 z-0 overflow-hidden transition-opacity duration-700 ease-in-out ${
-          modalOpen ? 'max-md:invisible max-md:pointer-events-none' : ''
-        } ${
-          activeTab === 'watching' ? 'opacity-100' : 'opacity-0'
-        }`}
-      >
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(168,85,247,0.18),_transparent_65%)]" />
-      </div>
-
-      {/* 4. Finished Ambient Emerald Glow */}
-      <div
-        className={`pointer-events-none fixed inset-0 z-0 overflow-hidden transition-opacity duration-700 ease-in-out ${
-          modalOpen ? 'max-md:invisible max-md:pointer-events-none' : ''
-        } ${
-          activeTab === 'finished' ? 'opacity-100' : 'opacity-0'
-        }`}
-      >
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.18),_transparent_65%)]" />
-      </div>
-
-      {/* Global Ambient Artwork Canvas — ensures all frosted glass surfaces visibly refract real artwork */}
-      <div className={`fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none opacity-40 ${modalOpen ? 'max-md:invisible max-md:pointer-events-none' : ''}`}>
-        {ambientArt1 && (
-          <div className="absolute -top-[15%] -left-[10%] w-[85vw] h-[85vw] max-w-[750px] max-h-[750px] transform-gpu">
-            <Image
-              src={ambientArt1}
-              alt="Ambient Canvas 1"
-              fill
-              priority
-              className="object-cover blur-[75px] saturate-[190%] opacity-50 scale-125 transition-all duration-700"
-            />
-          </div>
-        )}
-        {ambientArt2 && (
-          <div className="absolute -bottom-[15%] -right-[10%] w-[85vw] h-[85vw] max-w-[750px] max-h-[750px] transform-gpu">
-            <Image
-              src={ambientArt2}
-              alt="Ambient Canvas 2"
-              fill
-              priority
-              className="object-cover blur-[75px] saturate-[190%] opacity-45 scale-125 transition-all duration-700"
-            />
-          </div>
-        )}
-      </div>
+      {/* Global Ambient Artwork Canvas — only on Search/Explore so list tabs stay pure flat #09090b */}
+      {!isListTab && (
+        <div className={`fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none opacity-40 ${modalOpen ? 'max-md:invisible max-md:pointer-events-none' : ''}`}>
+          {ambientArt1 && (
+            <div className="absolute -top-[15%] -left-[10%] w-[85vw] h-[85vw] max-w-[750px] max-h-[750px] transform-gpu">
+              <Image
+                src={ambientArt1}
+                alt="Ambient Canvas 1"
+                fill
+                priority
+                className="object-cover blur-[75px] saturate-[190%] opacity-50 scale-125 transition-all duration-700"
+              />
+            </div>
+          )}
+          {ambientArt2 && (
+            <div className="absolute -bottom-[15%] -right-[10%] w-[85vw] h-[85vw] max-w-[750px] max-h-[750px] transform-gpu">
+              <Image
+                src={ambientArt2}
+                alt="Ambient Canvas 2"
+                fill
+                priority
+                className="object-cover blur-[75px] saturate-[190%] opacity-45 scale-125 transition-all duration-700"
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Full-Width Solid Black Top Navbar Strip */}
       <TopNavbar

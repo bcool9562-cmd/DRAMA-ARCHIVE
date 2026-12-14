@@ -207,7 +207,8 @@ export default function DramaDetailSheet({
             onClick={() => setLightboxSrc(null)}
           >
             <button
-              className="absolute right-6 top-6 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/20 transition hover:bg-white/20 active:scale-95 cursor-pointer touch-manipulation"
+              aria-label="Close lightbox"
+              className="absolute right-6 top-6 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 backdrop-blur-md text-white transition hover:bg-black/60 active:scale-95 cursor-pointer touch-manipulation"
               onClick={() => setLightboxSrc(null)}
             >
               <X size={20} />
@@ -233,12 +234,13 @@ export default function DramaDetailSheet({
           <div className="h-1.5 w-12 rounded-full bg-white/25" />
         </div>
 
-        {/* iOS Close button */}
+        {/* iOS Close button (borderless frosted glass floating over hero backdrop) */}
         <button
           onClick={onClose}
-          className="absolute right-5 top-4 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.16] bg-[#14141e] text-white/80 max-md:backdrop-blur-none md:backdrop-blur-md transition hover:bg-white/20 hover:text-white active:scale-90 cursor-pointer touch-manipulation"
+          aria-label="Close"
+          className="absolute right-5 top-4 z-30 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 backdrop-blur-md text-white transition hover:bg-black/60 active:scale-90 cursor-pointer touch-manipulation"
         >
-          <X size={17} />
+          <X size={16} strokeWidth={2.2} />
         </button>
 
         {loading && !drama ? (
@@ -306,53 +308,40 @@ export default function DramaDetailSheet({
               </div>
             </div>
 
-            {/* Apple TV+ Metadata Ribbon */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 scrollbar-hide text-xs font-semibold">
-              {regionBadge && (
-                <span className="flex-shrink-0 rounded-full bg-[#1c1c24] border border-white/[0.18] px-3.5 py-1 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
-                  {regionBadge}
-                </span>
-              )}
-
+            {/* Clean Editorial Metadata Line */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-6 text-sm font-medium text-white/70">
+              {regionBadge && <span>{regionBadge}</span>}
               {drama.network && (
                 <>
-                  <span className="text-white/30">•</span>
-                  <span className="flex-shrink-0 rounded-full bg-[#1c1c24] border border-white/[0.14] px-3.5 py-1 text-white/90">
-                    {drama.network}
-                  </span>
+                  {regionBadge && <span className="text-white/30">·</span>}
+                  <span>{drama.network}</span>
                 </>
               )}
-
               {drama.releaseYear > 0 && (
                 <>
-                  <span className="text-white/30">•</span>
-                  <span className="flex-shrink-0 rounded-full bg-[#1c1c24] border border-white/[0.12] px-3 py-1 text-white/80">
-                    {drama.releaseYear}
-                  </span>
+                  {(regionBadge || drama.network) && <span className="text-white/30">·</span>}
+                  <span>{drama.releaseYear}</span>
                 </>
               )}
-
               {drama.rating > 0 && (
                 <>
-                  <span className="text-white/30">•</span>
-                  <span className="flex-shrink-0 flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-400/30 px-3 py-1 text-amber-300 font-bold">
-                    <Star size={11} className="fill-amber-300 text-amber-300" />
+                  {(regionBadge || drama.network || drama.releaseYear > 0) && (
+                    <span className="text-white/30">·</span>
+                  )}
+                  <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
+                    <Star size={13} className="fill-amber-400 text-amber-400" />
                     {drama.rating.toFixed(1)}
                   </span>
                 </>
               )}
-
-              <span className="text-white/30">•</span>
-              <span className="flex-shrink-0 rounded-full bg-[#1c1c24] border border-white/[0.12] px-3.5 py-1 text-white/80">
-                {episodesLabel}
-              </span>
-
+              {(regionBadge || drama.network || drama.releaseYear > 0 || drama.rating > 0) && (
+                <span className="text-white/30">·</span>
+              )}
+              <span>{episodesLabel}</span>
               {drama.runtime && (
                 <>
-                  <span className="text-white/30">•</span>
-                  <span className="flex-shrink-0 rounded-full bg-[#1c1c24] px-3 py-1 text-white/60">
-                    {drama.runtime} min/ep
-                  </span>
+                  <span className="text-white/30">·</span>
+                  <span>{drama.runtime} min/ep</span>
                 </>
               )}
             </div>
@@ -438,33 +427,31 @@ export default function DramaDetailSheet({
             {/* Genres */}
             {drama.genres && drama.genres.length > 0 && (
               <div className="mb-6">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2">
                   Genres
                 </h3>
-                <div className="flex flex-wrap gap-2">
-                  {drama.genres.map((g) => (
-                    <span
-                      key={g}
-                      className="rounded-full bg-[#181820] border border-white/[0.12] px-4 py-1.5 text-[13px] font-semibold text-white shadow-sm hover:-translate-y-1 hover:scale-[1.04] active:scale-95 transition-all duration-250 ease-out cursor-default select-none"
-                    >
+                <p className="text-sm font-medium text-white/85">
+                  {drama.genres.map((g, idx) => (
+                    <span key={g}>
+                      {idx > 0 && <span className="text-white/30 mx-2">·</span>}
                       {g}
                     </span>
                   ))}
-                </div>
+                </p>
               </div>
             )}
 
-            {/* Apple Store Style Tags in Title Case */}
+            {/* Flat borderless soft tags */}
             {drama.tags && drama.tags.length > 0 && (
               <div className="mb-6">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2.5">
                   Themes & Tags
                 </h3>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {drama.tags.slice(0, 14).map((t) => (
                     <span
                       key={t}
-                      className="rounded-full bg-[#181820]/80 border border-white/[0.08] px-3.5 py-1 text-xs font-medium text-white/80 hover:-translate-y-1 hover:scale-[1.04] active:scale-95 transition-all duration-250 ease-out cursor-default select-none"
+                      className="rounded-md bg-white/[0.05] hover:bg-white/[0.09] px-2.5 py-1 text-xs font-medium text-white/70 border-0 transition-colors cursor-default select-none"
                     >
                       {toTitleCase(t)}
                     </span>
@@ -476,12 +463,12 @@ export default function DramaDetailSheet({
             {/* Synopsis */}
             {drama.synopsis && (
               <div className="mb-7">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-2">
                   Storyline
                 </h3>
-                <div className="rounded-[24px] bg-[#14141c] border border-white/[0.10] p-5 leading-relaxed text-[15px] text-white/85 shadow-lg">
-                  <p>{drama.synopsis}</p>
-                </div>
+                <p className="text-[15px] leading-relaxed text-white/80 max-w-2xl">
+                  {drama.synopsis}
+                </p>
               </div>
             )}
 
@@ -545,7 +532,7 @@ export default function DramaDetailSheet({
                             alt={d.name}
                             fill
                             loading="lazy"
-                            className="object-cover"
+                            className="object-cover object-top"
                             fallbackText="?"
                           />
                         </div>
@@ -582,7 +569,7 @@ export default function DramaDetailSheet({
                             alt={c.name}
                             fill
                             loading="lazy"
-                            className="object-cover"
+                            className="object-cover object-top"
                             fallbackText="?"
                           />
                         ) : (
