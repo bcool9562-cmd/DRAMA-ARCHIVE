@@ -725,9 +725,9 @@ function DramaPage({
             </div>
           )}
 
-          {/* Drama Vibe Chart (Moctale Aesthetic) */}
+          {/* Vibe Chart */}
           <div className="mb-7 animate-modal-section-4">
-            <VibeChart drama={drama} title="Drama Vibe Breakdown" subtitle="Aesthetic & Emotional Spectrum" />
+            <VibeChart drama={drama} title="Vibe Chart" layout="horizontal" />
           </div>
 
           {/* Gallery — Stills & Posters */}

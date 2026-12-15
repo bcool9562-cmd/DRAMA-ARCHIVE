@@ -149,6 +149,76 @@ export function calculateArchiveVibes(savedDramas: UserDrama[]): VibeItem[] {
   return items
 }
 
+function polarToCartesian(cx: number, cy: number, radius: number, angleRad: number) {
+  return {
+    x: cx + radius * Math.cos(angleRad),
+    y: cy + radius * Math.sin(angleRad),
+  }
+}
+
+/**
+ * Builds a rounded annular sector SVG path with clean gaps between slices
+ * (avoids overlapping round stroke caps).
+ */
+function buildRoundedArcPath(
+  cx: number,
+  cy: number,
+  rInner: number,
+  rOuter: number,
+  startDeg: number,
+  endDeg: number,
+  cornerRadius = 2
+): string {
+  const spanDeg = endDeg - startDeg
+  if (spanDeg <= 0.5) return ''
+
+  const toRad = (deg: number) => ((deg - 90) * Math.PI) / 180
+  const a1 = toRad(startDeg)
+  const a2 = toRad(endDeg)
+  const sweepRad = a2 - a1
+
+  const maxCorner = Math.min(cornerRadius, (rOuter - rInner) / 2.2, (rInner * sweepRad) / 2.4)
+  const c = Math.max(0.2, maxCorner)
+
+  const sinOut = Math.min(0.95, c / (rOuter - c))
+  const dThetaOut = Math.asin(sinOut)
+  const rMidOut = (rOuter - c) * Math.cos(dThetaOut)
+
+  const sinIn = Math.min(0.95, c / (rInner + c))
+  const dThetaIn = Math.asin(sinIn)
+  const rMidIn = (rInner + c) * Math.cos(dThetaIn)
+
+  const a1Out = a1 + dThetaOut
+  const a2Out = a2 - dThetaOut
+  const a1In = a1 + dThetaIn
+  const a2In = a2 - dThetaIn
+
+  const p1 = polarToCartesian(cx, cy, rMidOut, a1)
+  const p2 = polarToCartesian(cx, cy, rOuter, a1Out)
+  const p3 = polarToCartesian(cx, cy, rOuter, a2Out)
+  const p4 = polarToCartesian(cx, cy, rMidOut, a2)
+  const p5 = polarToCartesian(cx, cy, rMidIn, a2)
+  const p6 = polarToCartesian(cx, cy, rInner, a2In)
+  const p7 = polarToCartesian(cx, cy, rInner, a1In)
+  const p8 = polarToCartesian(cx, cy, rMidIn, a1)
+
+  const largeOuter = a2Out - a1Out > Math.PI ? 1 : 0
+  const largeInner = a2In - a1In > Math.PI ? 1 : 0
+
+  return [
+    `M ${p8.x.toFixed(2)} ${p8.y.toFixed(2)}`,
+    `L ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+    `A ${c.toFixed(2)} ${c.toFixed(2)} 0 0 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+    `A ${rOuter.toFixed(2)} ${rOuter.toFixed(2)} 0 ${largeOuter} 1 ${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`,
+    `A ${c.toFixed(2)} ${c.toFixed(2)} 0 0 1 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)}`,
+    `L ${p5.x.toFixed(2)} ${p5.y.toFixed(2)}`,
+    `A ${c.toFixed(2)} ${c.toFixed(2)} 0 0 1 ${p6.x.toFixed(2)} ${p6.y.toFixed(2)}`,
+    `A ${rInner.toFixed(2)} ${rInner.toFixed(2)} 0 ${largeInner} 0 ${p7.x.toFixed(2)} ${p7.y.toFixed(2)}`,
+    `A ${c.toFixed(2)} ${c.toFixed(2)} 0 0 1 ${p8.x.toFixed(2)} ${p8.y.toFixed(2)}`,
+    'Z',
+  ].join(' ')
+}
+
 interface VibeChartProps {
   vibes?: VibeItem[]
   drama?: Partial<Drama>
@@ -159,6 +229,7 @@ interface VibeChartProps {
   selectedVibe?: string | null
   className?: string
   borderless?: boolean
+  layout?: 'vertical' | 'horizontal'
 }
 
 export default function VibeChart({
@@ -171,6 +242,7 @@ export default function VibeChart({
   selectedVibe,
   className = '',
   borderless = false,
+  layout = 'vertical',
 }: VibeChartProps) {
   const chartVibes = React.useMemo(() => {
     if (vibes && vibes.length > 0) return vibes
@@ -190,16 +262,16 @@ export default function VibeChart({
     : (selectedVibe ? chartVibes.findIndex(v => v.name.toLowerCase() === selectedVibe.toLowerCase()) : 0)
   const activeItem = chartVibes[activeIdx >= 0 ? activeIdx : 0] || chartVibes[0]
 
-  // Initial Donut Sweep transition trigger
+  // Initial Donut sweep transition trigger
   React.useEffect(() => {
     const timer = setTimeout(() => setIsMounted(true), 40)
     return () => clearTimeout(timer)
   }, [])
 
-  // Animaster clean requestAnimationFrame count-up (0% to target % over 800ms)
+  // Clean requestAnimationFrame count-up (0% to target % over 650ms)
   React.useEffect(() => {
     let startTimestamp: number | null = null
-    const duration = 800
+    const duration = 650
     const startVal = prevPctRef.current
     const endVal = activeItem.pct
 
@@ -223,32 +295,140 @@ export default function VibeChart({
     return () => cancelAnimationFrame(animId)
   }, [activeItem.pct])
 
-  // Scaled SVG Donut geometry (w-48 h-48 = 192px)
-  const size = 192
-  const center = size / 2 // 96
-  const radius = 66
-  const strokeWidth = 20
-  const circumference = 2 * Math.PI * radius // ~414.69
-  const gap = 7
+  // Gapped SVG annular path geometry (3.5deg separation, 2px rounded corners)
+  const viewBoxSize = 160
+  const center = viewBoxSize / 2
+  const gapDeg = 3.5
 
-  let currentOffset = 0
+  let currentDeg = 0
   const segments = chartVibes.map((item, idx) => {
-    const arcLength = (item.pct / 100) * circumference
-    const strokeDash = Math.max(0, arcLength - gap)
-    const strokeArray = `${strokeDash} ${circumference - strokeDash}`
-    const strokeOffset = -currentOffset
-    currentOffset += arcLength
+    const spanDeg = (item.pct / 100) * 360
+    const startDeg = currentDeg + gapDeg / 2
+    const endDeg = currentDeg + spanDeg - gapDeg / 2
+    currentDeg += spanDeg
 
-    const isCurrent = (hoveredIdx === idx) || (selectedVibe && item.name.toLowerCase() === selectedVibe.toLowerCase())
+    const isCurrent = (hoveredIdx === idx) || (Boolean(selectedVibe) && item.name.toLowerCase() === selectedVibe?.toLowerCase())
+    const rOuter = isCurrent ? 73 : 69
+    const rInner = isCurrent ? 48 : 49
+    const d = buildRoundedArcPath(center, center, rInner, rOuter, startDeg, endDeg, 2)
 
     return {
       ...item,
-      strokeArray,
-      strokeOffset,
+      d,
       isCurrent,
       idx,
     }
   })
+
+  const donutSvg = (sizeClass: string) => (
+    <div className={`relative flex items-center justify-center shrink-0 ${sizeClass}`}>
+      <svg
+        viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
+        className="w-full h-full overflow-visible transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] transform-gpu"
+        style={{
+          transform: isMounted ? 'rotate(0deg) scale(1)' : 'rotate(-18deg) scale(0.94)',
+          opacity: isMounted ? 1 : 0,
+        }}
+      >
+        {segments.map((seg) => (
+          <path
+            key={seg.name}
+            d={seg.d}
+            fill={seg.color}
+            className="cursor-pointer transition-all duration-200 ease-out"
+            style={{
+              opacity: hoveredIdx !== null && hoveredIdx !== seg.idx ? 0.4 : 1,
+              filter: seg.isCurrent ? `drop-shadow(0 0 8px ${seg.color}66)` : undefined,
+            }}
+            onMouseEnter={() => setHoveredIdx(seg.idx)}
+            onMouseLeave={() => setHoveredIdx(null)}
+            onClick={() => {
+              setHoveredIdx(seg.idx)
+              onSelectVibe?.(seg.name)
+            }}
+          />
+        ))}
+      </svg>
+
+      {/* Center Readout */}
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center select-none">
+        <span className="text-xs font-medium text-white/55 truncate max-w-[92px] px-1">
+          {activeItem.name}
+        </span>
+        <span className="text-2xl font-bold text-white tracking-tight mt-0.5 tabular-nums leading-none">
+          {displayPct}%
+        </span>
+      </div>
+    </div>
+  )
+
+  if (layout === 'horizontal') {
+    const horizontalClasses = borderless
+      ? `w-full ${className}`
+      : `rounded-2xl bg-[#111115] border border-white/[0.07] p-6 ${className}`
+
+    return (
+      <div className={horizontalClasses}>
+        <h3 className="text-[15px] font-semibold text-white tracking-tight leading-none mb-5">
+          {title}
+        </h3>
+
+        <div className="flex flex-col sm:flex-row items-center gap-8">
+          {donutSvg('w-40 h-40')}
+
+          <div className="flex-1 w-full space-y-3">
+            {chartVibes.map((item, idx) => {
+              const isSelected = (hoveredIdx === idx) || (Boolean(selectedVibe) && item.name.toLowerCase() === selectedVibe?.toLowerCase())
+              const isDimmed = hoveredIdx !== null && hoveredIdx !== idx
+              return (
+                <button
+                  key={item.name}
+                  type="button"
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                  onClick={() => {
+                    setHoveredIdx(idx)
+                    onSelectVibe?.(item.name)
+                  }}
+                  className={`group w-full flex items-center py-1 px-2 -mx-2 rounded-lg transition-colors duration-150 cursor-pointer touch-manipulation select-none ${
+                    isSelected ? 'bg-white/[0.05]' : 'hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 transition-transform duration-200"
+                    style={{
+                      backgroundColor: item.color,
+                      transform: isSelected ? 'scale(1.15)' : 'scale(1)',
+                    }}
+                  />
+                  <span
+                    className={`ml-2.5 w-20 text-left text-xs sm:text-[13px] font-medium truncate transition-colors ${
+                      isSelected ? 'text-white' : 'text-white/75 group-hover:text-white'
+                    }`}
+                  >
+                    {item.name}
+                  </span>
+                  <div className="h-1 flex-1 mx-4 rounded-full bg-white/[0.06] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500 ease-out"
+                      style={{
+                        width: `${isMounted ? item.pct : 0}%`,
+                        backgroundColor: item.color,
+                        opacity: isDimmed ? 0.45 : 0.95,
+                      }}
+                    />
+                  </div>
+                  <span className="tabular-nums text-sm font-semibold text-white/90 w-9 text-right">
+                    {item.pct}%
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const containerClasses = borderless
     ? `w-full h-full flex flex-col justify-between ${className}`
@@ -265,56 +445,12 @@ export default function VibeChart({
       </div>
 
       {/* Scaled Donut Ring (w-48 h-48) with Center Readout */}
-      <div className="relative mx-auto my-1 flex items-center justify-center w-48 h-48">
-        <svg
-          viewBox={`0 0 ${size} ${size}`}
-          className="w-full h-full -rotate-90 transform-gpu"
-        >
-          {segments.map((seg) => (
-            <circle
-              key={seg.name}
-              cx={center}
-              cy={center}
-              r={radius}
-              fill="transparent"
-              stroke={seg.color}
-              strokeWidth={seg.isCurrent ? strokeWidth + 5 : strokeWidth}
-              strokeDasharray={seg.strokeArray}
-              strokeDashoffset={isMounted ? seg.strokeOffset : seg.strokeOffset - circumference}
-              strokeLinecap="round"
-              className="cursor-pointer transform-gpu"
-              style={{
-                transition: 'stroke-dashoffset 1000ms cubic-bezier(0.16, 1, 0.3, 1), stroke-width 300ms ease, opacity 300ms ease, filter 300ms ease',
-                opacity: (hoveredIdx !== null && hoveredIdx !== seg.idx) ? 0.45 : 1,
-                filter: seg.isCurrent ? `drop-shadow(0 0 8px ${seg.color}88)` : undefined,
-              }}
-              onMouseEnter={() => setHoveredIdx(seg.idx)}
-              onMouseLeave={() => setHoveredIdx(null)}
-              onClick={() => {
-                setHoveredIdx(seg.idx)
-                onSelectVibe?.(seg.name)
-              }}
-            />
-          ))}
-        </svg>
+      {donutSvg('w-48 h-48 mx-auto my-1')}
 
-        {/* Center Readout */}
-        <div
-          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center select-none"
-        >
-          <span className="text-xs font-semibold tracking-tight text-white/90 drop-shadow-sm truncate max-w-[110px] px-2">
-            {activeItem.name}
-          </span>
-          <span className="text-2xl font-black text-white tracking-tight drop-shadow-md mt-0.5 tabular-nums">
-            {displayPct}%
-          </span>
-        </div>
-      </div>
-
-      {/* Legend List (Clean, compact rows to fit h-[460px] naturally) */}
+      {/* Legend List */}
       <div className="flex flex-col gap-1 mt-2">
         {chartVibes.map((item, idx) => {
-          const isSelected = (hoveredIdx === idx) || (selectedVibe && item.name.toLowerCase() === selectedVibe.toLowerCase())
+          const isSelected = (hoveredIdx === idx) || (Boolean(selectedVibe) && item.name.toLowerCase() === selectedVibe?.toLowerCase())
           return (
             <button
               key={item.name}
