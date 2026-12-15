@@ -59,8 +59,92 @@ function addDays(dateStr: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+async function resolveOngoingEpisodeAlert(drama: any, detail: any, todayStr: string) {
+  const tmdbId = Number(drama.tmdb_id)
+  let nextDate: string | null = drama.next_episode_date
+    ? String(drama.next_episode_date).trim()
+    : null
+  let nextEpNum: number =
+    Number(drama.next_episode_number || drama.watched_episodes) || 1
+  const fetchedPosterUrl: string | null = detail?.posterUrl || null
+  const fetchedBackdropUrl: string | null = detail?.backdropUrl || null
+
+  if (detail) {
+    const tmdbStatus = (detail as any).status || ''
+    if (
+      detail.airingStatus === 'completed' ||
+      tmdbStatus === 'Ended' ||
+      tmdbStatus === 'Canceled' ||
+      tmdbStatus === 'Cancelled'
+    ) {
+      return null
+    }
+
+    if (detail.nextEpisodeDate && detail.nextEpisodeDate >= todayStr) {
+      nextDate = detail.nextEpisodeDate
+      nextEpNum = (detail as any).nextEpisodeNumber || nextEpNum
+    } else if (detail.airingStatus === 'ongoing' && tmdbId) {
+      const season = await getDramaSeason(tmdbId, 1)
+      if (season && season.episodes && season.episodes.length > 0) {
+        const upcoming = season.episodes.find(
+          (e: TmdbSeasonEpisode) => e.air_date && e.air_date >= todayStr
+        )
+        if (upcoming && upcoming.air_date) {
+          nextDate = upcoming.air_date
+          nextEpNum = upcoming.episode_number
+        } else {
+          const pastEpisodes = season.episodes
+            .filter((e: TmdbSeasonEpisode) => !!e.air_date && e.air_date < todayStr)
+            .sort((a, b) => (a.air_date || '').localeCompare(b.air_date || ''))
+
+          const lastDated = pastEpisodes[pastEpisodes.length - 1]
+          if (lastDated && lastDated.air_date) {
+            const daysSinceLast = diffInDays(todayStr, lastDated.air_date)
+            const totalEps = drama.total_episodes || detail.totalEpisodes || 99
+            if (daysSinceLast >= 1 && daysSinceLast <= 6 && lastDated.episode_number < totalEps) {
+              nextDate = addDays(lastDated.air_date, 7)
+              nextEpNum = Math.min(totalEps, lastDated.episode_number + 2)
+            } else {
+              nextDate = null
+            }
+          }
+        }
+      }
+    } else {
+      return null
+    }
+  }
+
+  if (nextDate && nextDate < todayStr) {
+    const dramaAiringStatus = String(drama.airing_status || '').toLowerCase()
+    const isKnownOngoing =
+      dramaAiringStatus === 'ongoing' || dramaAiringStatus === 'returning'
+    const totalEps = Number(drama.total_episodes) || 99
+    const daysAgo = diffInDays(todayStr, nextDate)
+
+    if (isKnownOngoing && daysAgo >= 1 && daysAgo <= 6 && nextEpNum < totalEps) {
+      nextDate = addDays(nextDate, 7)
+      nextEpNum = Math.min(totalEps, nextEpNum + 2)
+    } else {
+      nextDate = null
+    }
+  }
+
+  if (nextDate && nextDate >= todayStr) {
+    return {
+      ...drama,
+      alert_type: 'episode',
+      poster_url: drama.poster_url || drama.poster || fetchedPosterUrl || null,
+      backdrop_url: drama.backdrop_url || drama.backdrop || fetchedBackdropUrl || null,
+      next_episode_date: nextDate,
+      next_episode_number: nextEpNum,
+    }
+  }
+  return null
+}
+
 // Process watching and watchlist dramas to compute real upcoming airings
-async function computeAiringAlerts(rawDramas: any[]) {
+async function computeAiringAlerts(rawDramas: any[], includeWatchlistAiring = false) {
   const todayStr = getSeoulTodayStr()
 
   // STRICT RULE: ONLY Watching and Watchlist dramas. NEVER Finished or unlisted dramas!
@@ -78,116 +162,16 @@ async function computeAiringAlerts(rawDramas: any[]) {
   const watchingResults = await Promise.all(
     watchingDramas.map(async (drama) => {
       const tmdbId = Number(drama.tmdb_id)
-      let nextDate: string | null = drama.next_episode_date
-        ? String(drama.next_episode_date).trim()
-        : null
-      let nextEpNum: number =
-        Number(drama.next_episode_number || drama.watched_episodes) || 1
-      let fetchedPosterUrl: string | null = null
-      let fetchedBackdropUrl: string | null = null
-
+      let detail: any = null
       if (tmdbId) {
         try {
-          const detail = await getDramaDetail(tmdbId)
-          if (detail) {
-            fetchedPosterUrl = detail.posterUrl || null
-            fetchedBackdropUrl = detail.backdropUrl || null
-
-            // CRITICAL FIX: If TMDB says drama is completed/ended/canceled,
-            // NEVER generate fake future dates — skip it entirely
-            const tmdbStatus = (detail as any).status || ''
-            if (
-              detail.airingStatus === 'completed' ||
-              tmdbStatus === 'Ended' ||
-              tmdbStatus === 'Canceled' ||
-              tmdbStatus === 'Cancelled'
-            ) {
-              return null
-            }
-
-            if (detail.nextEpisodeDate && detail.nextEpisodeDate >= todayStr) {
-              nextDate = detail.nextEpisodeDate
-              nextEpNum = (detail as any).nextEpisodeNumber || nextEpNum
-            } else if (detail.airingStatus === 'ongoing') {
-              // Only project forward for genuinely ongoing shows
-              const season = await getDramaSeason(tmdbId, 1)
-              if (season && season.episodes && season.episodes.length > 0) {
-                const upcoming = season.episodes.find(
-                  (e: TmdbSeasonEpisode) => e.air_date && e.air_date >= todayStr
-                )
-                if (upcoming && upcoming.air_date) {
-                  nextDate = upcoming.air_date
-                  nextEpNum = upcoming.episode_number
-                } else {
-                  // Fallback: only project next week for ongoing shows
-                  // where TMDB only dated past episodes (weekly airing cadence)
-                  const pastEpisodes = season.episodes
-                    .filter(
-                      (e: TmdbSeasonEpisode) => !!e.air_date && e.air_date < todayStr
-                    )
-                    .sort((a, b) =>
-                      (a.air_date || '').localeCompare(b.air_date || '')
-                    )
-
-                  const lastDated = pastEpisodes[pastEpisodes.length - 1]
-                  if (lastDated && lastDated.air_date) {
-                    const daysSinceLast = diffInDays(todayStr, lastDated.air_date)
-                    const totalEps = drama.total_episodes || detail.totalEpisodes || 99
-                    // CRITICAL FIX: Only project if episode count is NOT exhausted
-                    if (
-                      daysSinceLast >= 1 &&
-                      daysSinceLast <= 6 &&
-                      lastDated.episode_number < totalEps
-                    ) {
-                      nextDate = addDays(lastDated.air_date, 7)
-                      nextEpNum = Math.min(totalEps, lastDated.episode_number + 2)
-                    } else {
-                      // All episodes aired — drama ended
-                      nextDate = null
-                    }
-                  }
-                }
-              }
-            } else {
-              // Not ongoing and no upcoming TMDB episode — skip
-              return null
-            }
-          }
+          detail = await getDramaDetail(tmdbId)
         } catch (err) {
           console.error(`[airing] TMDB fetch error for drama ${tmdbId}:`, err)
         }
       }
-
-      // Fallback projection using stored data (when no TMDB call was possible)
-      // ONLY project forward if the local data marks drama as ongoing, AND episode count not exhausted
-      if (nextDate && nextDate < todayStr) {
-        const dramaAiringStatus = String(drama.airing_status || '').toLowerCase()
-        const isKnownOngoing =
-          dramaAiringStatus === 'ongoing' || dramaAiringStatus === 'returning'
-        const totalEps = Number(drama.total_episodes) || 99
-        const daysAgo = diffInDays(todayStr, nextDate)
-
-        if (isKnownOngoing && daysAgo >= 1 && daysAgo <= 6 && nextEpNum < totalEps) {
-          nextDate = addDays(nextDate, 7)
-          nextEpNum = Math.min(totalEps, nextEpNum + 2)
-        } else {
-          // Past date + not known ongoing, OR episode count exhausted — exclude
-          nextDate = null
-        }
-      }
-
-      // Only include if there is a real future next episode date
-      if (nextDate && nextDate >= todayStr) {
-        return {
-          ...drama,
-          status: 'watching',
-          poster_url: drama.poster_url || drama.poster || fetchedPosterUrl || null,
-          backdrop_url: drama.backdrop_url || drama.backdrop || fetchedBackdropUrl || null,
-          next_episode_date: nextDate,
-          next_episode_number: nextEpNum,
-        }
-      }
-      return null
+      const res = await resolveOngoingEpisodeAlert(drama, detail, todayStr)
+      return res ? { ...res, status: 'watching' } : null
     })
   )
 
@@ -195,7 +179,7 @@ async function computeAiringAlerts(rawDramas: any[]) {
     if (item) newEpisodes.push(item)
   }
 
-  // 2. Process Watchlist Dramas concurrently (Upcoming Premieres)
+  // 2. Process Watchlist Dramas concurrently (Upcoming Premieres + optional ongoing airing episodes)
   const watchlistResults = await Promise.all(
     watchlistDramas.map(async (drama) => {
       let airDate = drama.first_air_date ? String(drama.first_air_date).trim() : null
@@ -203,11 +187,12 @@ async function computeAiringAlerts(rawDramas: any[]) {
       let fetchedBackdrop = drama.backdrop_url || drama.backdrop || null
 
       const tmdbIdNum = Number(drama.tmdb_id)
-      if (tmdbIdNum && (!airDate || airDate < todayStr || !fetchedBackdrop)) {
+      let detail: any = null
+      if (tmdbIdNum && (!airDate || airDate < todayStr || !fetchedBackdrop || includeWatchlistAiring)) {
         try {
-          const detail = await getDramaDetail(tmdbIdNum)
+          detail = await getDramaDetail(tmdbIdNum)
           if (detail) {
-            if ((!airDate || airDate < todayStr) && (detail as any).firstAirDate) {
+            if ((detail as any).firstAirDate && (!airDate || airDate < todayStr || (detail as any).firstAirDate > todayStr)) {
               airDate = (detail as any).firstAirDate
             }
             fetchedPoster = fetchedPoster || detail.posterUrl || null
@@ -216,22 +201,45 @@ async function computeAiringAlerts(rawDramas: any[]) {
         } catch {}
       }
 
-      // Only include if premiere is today or in the future
-      if (airDate && airDate >= todayStr) {
+      // Skip ended/canceled shows completely
+      const tmdbStatus = detail?.status || ''
+      if (
+        detail?.airingStatus === 'completed' ||
+        tmdbStatus === 'Ended' ||
+        tmdbStatus === 'Canceled' ||
+        tmdbStatus === 'Cancelled'
+      ) {
+        return null
+      }
+
+      // Unreleased drama with future first_air_date -> Upcoming Premiere
+      if (airDate && airDate >= todayStr && (!detail || detail.airingStatus === 'upcoming' || airDate > todayStr)) {
         return {
           ...drama,
           status: 'watchlist',
+          alert_type: 'premiere',
           poster_url: fetchedPoster,
           backdrop_url: fetchedBackdrop,
           first_air_date: airDate,
         }
       }
+
+      // Already premiered & currently airing on Watchlist -> Next Episode (for Home countdowns)
+      if (includeWatchlistAiring && detail) {
+        const epAlert = await resolveOngoingEpisodeAlert(drama, detail, todayStr)
+        if (epAlert) {
+          return { ...epAlert, status: 'watchlist', alert_type: 'episode' }
+        }
+      }
+
       return null
     })
   )
 
   for (const item of watchlistResults) {
-    if (item) upcomingPremieres.push(item)
+    if (!item) continue
+    if (item.alert_type === 'episode') newEpisodes.push(item)
+    else upcomingPremieres.push(item)
   }
 
   return [...newEpisodes, ...upcomingPremieres]
@@ -239,6 +247,7 @@ async function computeAiringAlerts(rawDramas: any[]) {
 
 export async function GET(req: NextRequest) {
   try {
+    const includeWatchlistAiring = req.nextUrl.searchParams.get('includeWatchlistAiring') === '1'
     const supabase = createAdminClient()
 
     // 1. Fetch user's saved dramas from database table
@@ -258,7 +267,7 @@ export async function GET(req: NextRequest) {
       rawDramas = readLocalArchive()
     }
 
-    const alerts = await computeAiringAlerts(rawDramas)
+    const alerts = await computeAiringAlerts(rawDramas, includeWatchlistAiring)
 
     return new NextResponse(JSON.stringify(alerts), {
       status: 200,
