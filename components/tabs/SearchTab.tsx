@@ -15,7 +15,7 @@ import {
 } from '@/lib/supabase/archive'
 import { REGION_NAMES } from '@/components/drama/DramaDetailSheet'
 import MovingPosterWall from '@/components/wall/MovingPosterWall'
-import LiveCountdownStack from '@/components/countdown/LiveCountdownStack'
+import ReleaseRadarCard from '@/components/countdown/ReleaseRadarCard'
 import { haptic } from '@/lib/haptics'
 
 interface SearchTabProps {
@@ -351,9 +351,9 @@ export default function SearchTab({
               />
             </div>
 
-            {/* Right Column: Live 2-Card Cinematic Countdown Stack */}
+            {/* Right Column: Full-bleed Release Radar bento card */}
             <div className="lg:col-span-6">
-              <LiveCountdownStack
+              <ReleaseRadarCard
                 userDramas={userDramas}
                 discoverData={discoverData}
                 onOpenDrama={(id, preview) =>
