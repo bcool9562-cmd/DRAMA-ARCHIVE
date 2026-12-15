@@ -100,7 +100,7 @@ function splitCountdown(targetMs: number, nowMs: number) {
   ]
 }
 
-function SlimCountdownBanner({
+function CountdownBannerCard({
   item,
   nowMs,
   onOpen,
@@ -111,11 +111,16 @@ function SlimCountdownBanner({
   onOpen: (item: CountdownBannerItem) => void
   onSaveWatchlist: (item: CountdownBannerItem) => void
 }) {
-  const backdropSrc = resolveImageUrl(
-    item.backdropPathOrUrl || item.posterPathOrUrl,
-    'w1280'
-  )
-  const posterFallback = resolveImageUrl(item.posterPathOrUrl, 'w780')
+  const w1280Backdrop = item.backdropPathOrUrl
+    ? resolveImageUrl(item.backdropPathOrUrl, 'w1280')
+    : ''
+  const w780Backdrop = item.backdropPathOrUrl
+    ? resolveImageUrl(item.backdropPathOrUrl, 'w780')
+    : ''
+  const posterFallback = item.posterPathOrUrl
+    ? resolveImageUrl(item.posterPathOrUrl, 'w780')
+    : ''
+  const initialSrc = w1280Backdrop || posterFallback
   const timeUnits = splitCountdown(item.targetMs, nowMs)
   const headerLabel =
     item.kind === 'episode'
@@ -133,75 +138,79 @@ function SlimCountdownBanner({
           onOpen(item)
         }
       }}
-      className="relative h-[94px] max-h-[100px] overflow-hidden rounded-[16px] border border-white/[0.12] group cursor-pointer bg-[#0e0e13] shadow-lg select-none touch-manipulation"
+      className="relative h-[134px] overflow-hidden rounded-[18px] border border-white/[0.14] group cursor-pointer bg-[#0e0e13] shadow-xl select-none touch-manipulation"
     >
-      {/* Full-bleed wide backdrop artwork */}
-      {backdropSrc && (
+      {/* Full-bleed wide 16:9 backdrop artwork framed for faces */}
+      {initialSrc && (
         <img
-          src={backdropSrc}
+          src={initialSrc}
           alt={item.title}
           loading="eager"
           decoding="async"
           onError={(e) => {
-            const proxy = getProxyImageUrl(backdropSrc, 1280)
-            if (proxy && e.currentTarget.src !== proxy) {
-              e.currentTarget.src = proxy
-            } else if (posterFallback && e.currentTarget.src !== posterFallback) {
-              e.currentTarget.src = posterFallback
+            const img = e.currentTarget
+            const cur = img.currentSrc || img.src
+            if (w780Backdrop && cur !== w780Backdrop && !cur.includes('wsrv.nl')) {
+              img.src = w780Backdrop
+              return
+            }
+            const proxy = getProxyImageUrl(w1280Backdrop || posterFallback, 1280)
+            if (proxy && cur !== proxy) {
+              img.src = proxy
+              return
+            }
+            if (posterFallback && cur !== posterFallback) {
+              img.src = posterFallback
             }
           }}
-          className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-700 ease-out"
+          className="absolute inset-0 w-full h-full object-cover object-[50%_20%] group-hover:scale-[1.04] transition-transform duration-700 ease-out"
         />
       )}
 
-      {/* Dark cinematic contrast vignette */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/55 via-black/45 to-black/75" />
+      {/* Smooth dark edge/center contrast vignettes */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0.22)_0%,rgba(0,0,0,0.72)_100%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-black/25 to-black/45" />
 
-      {/* Backfilled discovery banner corner controls */}
+      {/* Subtle top-right hover save for backfilled discover premieres */}
       {item.source === 'discover' && (
-        <>
-          <span className="pointer-events-none absolute top-2 left-2.5 z-20 text-[9px] font-semibold tracking-[0.14em] uppercase text-white/65">
-            UPCOMING
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onSaveWatchlist(item)
-            }}
-            className="
-              absolute top-2 right-2.5 z-20 inline-flex items-center gap-1
-              rounded-full bg-black/55 hover:bg-black/80 backdrop-blur-md
-              border border-white/15 px-2 py-0.5 text-[10px] font-semibold text-white/90
-              opacity-0 group-hover:opacity-100 focus:opacity-100
-              transition-opacity duration-200 cursor-pointer active:scale-95
-            "
-          >
-            <Plus size={11} strokeWidth={2.4} />
-            <span>Watchlist</span>
-          </button>
-        </>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onSaveWatchlist(item)
+          }}
+          className="
+            absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1
+            rounded-full bg-black/55 hover:bg-black/80 backdrop-blur-md
+            border border-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/90
+            opacity-0 group-hover:opacity-100 focus:opacity-100
+            transition-opacity duration-200 cursor-pointer active:scale-95
+          "
+        >
+          <Plus size={11} strokeWidth={2.4} />
+          <span>Watchlist</span>
+        </button>
       )}
 
-      {/* Compact centered typography + live ticking clock */}
+      {/* Centered Cinematic Typography & Live Ticking Clock */}
       <div className="relative z-10 h-full w-full flex flex-col items-center justify-center px-3 text-center">
-        <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-white/95 truncate max-w-full px-4 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+        <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/95 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] truncate max-w-[90%]">
           {headerLabel}
         </div>
 
-        <div className="mt-1.5 flex items-start justify-center gap-2.5 sm:gap-3.5">
+        <div className="mt-2 flex items-start justify-center gap-3 sm:gap-3.5">
           {timeUnits.map((unit, idx) => (
             <React.Fragment key={unit.label}>
-              <div className="flex flex-col items-center min-w-[34px] sm:min-w-[42px]">
-                <span className="text-[22px] sm:text-[26px] font-bold tabular-nums leading-none text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+              <div className="flex flex-col items-center min-w-[42px] sm:min-w-[48px]">
+                <span className="text-[30px] sm:text-[34px] font-bold tabular-nums leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)]">
                   {unit.value}
                 </span>
-                <span className="mt-1 text-[8px] font-semibold uppercase tracking-[0.16em] text-white/75 leading-none">
+                <span className="mt-1.5 text-[9px] font-semibold uppercase tracking-[0.18em] text-white/80 leading-none">
                   {unit.label}
                 </span>
               </div>
               {idx < timeUnits.length - 1 && (
-                <span className="text-lg sm:text-[22px] font-bold leading-none text-white/80 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] select-none pt-0.5">
+                <span className="text-[24px] sm:text-[28px] font-bold leading-none text-white/85 drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] select-none pt-0.5">
                   :
                 </span>
               )}
@@ -215,41 +224,46 @@ function SlimCountdownBanner({
 
 function SectionHeader({
   title,
-  page,
-  totalPages,
+  currentIndex,
+  totalCount,
+  showSwitcher = true,
   onPrev,
   onNext,
 }: {
   title: string
-  page: number
-  totalPages: number
+  currentIndex: number
+  totalCount: number
+  showSwitcher?: boolean
   onPrev: () => void
   onNext: () => void
 }) {
   return (
-    <div className="flex items-center justify-between mb-2">
+    <div className="flex items-center justify-between mb-2 px-0.5">
       <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/50">
         {title}
       </h3>
-      {totalPages > 1 && (
-        <div className="flex items-center gap-1.5">
+      {showSwitcher && totalCount >= 2 && (
+        <div className="flex items-center gap-1 text-[11px] font-medium text-white/45 tabular-nums">
+          <span className="mr-0.5">
+            {currentIndex + 1}/{totalCount}
+          </span>
           <button
             type="button"
             aria-label={`Previous ${title}`}
             onClick={onPrev}
-            disabled={page === 0}
-            className="w-6 h-6 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/60 hover:text-white flex items-center justify-center transition cursor-pointer disabled:opacity-30 disabled:cursor-default active:scale-90"
+            disabled={currentIndex === 0}
+            className="p-1 rounded-md text-white/55 hover:text-white hover:bg-white/[0.08] transition cursor-pointer disabled:opacity-30 disabled:cursor-default active:scale-90"
           >
-            <ChevronLeft size={13} />
+            <ChevronLeft size={14} />
           </button>
           <button
             type="button"
             aria-label={`Next ${title}`}
             onClick={onNext}
-            disabled={page >= totalPages - 1}
-            className="w-6 h-6 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/60 hover:text-white flex items-center justify-center transition cursor-pointer disabled:opacity-30 disabled:cursor-default active:scale-90"
+            disabled={currentIndex >= totalCount - 1}
+            className="p-1 rounded-md text-white/55 hover:text-white hover:bg-white/[0.08] transition cursor-pointer disabled:opacity-30 disabled:cursor-default active:scale-90"
           >
-            <ChevronRight size={13} />
+            <ChevronRight size={14} />
           </button>
         </div>
       )}
@@ -491,7 +505,8 @@ export default function LiveCountdownStack({
   // Backfill Upcoming Premieres up to 2 total slots using top upcoming /api/discover East Asian shows
   const upcomingPremieres = useMemo(() => {
     const items = [...personalPremieres]
-    if (items.length >= 2) return items
+    const targetSlots = nextEpisodes.length === 0 ? 2 : 1
+    if (items.length >= targetSlots) return items
 
     const todayStr = getTodaySeoulStr()
     const currentNow = Date.now()
@@ -538,22 +553,27 @@ export default function LiveCountdownStack({
     })
 
     for (const cand of backfillCandidates) {
-      if (items.length >= 2) break
+      if (items.length >= targetSlots) break
       items.push(cand)
     }
 
     return items
   }, [personalPremieres, nextEpisodes, userDramas, discoverData, resolvedMedia])
 
-  const epTotalPages = Math.max(1, Math.ceil(nextEpisodes.length / 2))
-  const safeEpPage = Math.min(epPage, epTotalPages - 1)
-  const visibleEpisodes = nextEpisodes.slice(safeEpPage * 2, safeEpPage * 2 + 2)
+  const hasEpisodes = nextEpisodes.length > 0
+  const showEpisodesSection = hasEpisodes || !alertsLoaded
+  const safeEpIdx = nextEpisodes.length > 0 ? Math.min(epPage, nextEpisodes.length - 1) : 0
+  const visibleEpisodes = hasEpisodes ? [nextEpisodes[safeEpIdx]] : []
 
-  const premTotalPages = Math.max(1, Math.ceil(upcomingPremieres.length / 2))
-  const safePremPage = Math.min(premPage, premTotalPages - 1)
-  const visiblePremieres = upcomingPremieres.slice(safePremPage * 2, safePremPage * 2 + 2)
+  const safePremIdx = upcomingPremieres.length > 0 ? Math.min(premPage, upcomingPremieres.length - 1) : 0
+  const visiblePremieres =
+    !hasEpisodes && alertsLoaded
+      ? upcomingPremieres.slice(0, 2)
+      : upcomingPremieres.length > 0
+      ? [upcomingPremieres[safePremIdx]]
+      : []
 
-  // Ensure wide w1280 backdrops for visible banners if missing
+  // Ensure wide 16:9 w1280 backdrops for visible banners if missing
   useEffect(() => {
     const visible = [...visibleEpisodes, ...visiblePremieres]
     for (const banner of visible) {
@@ -618,68 +638,61 @@ export default function LiveCountdownStack({
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* 1. NEXT EPISODES SECTION */}
-      <div>
-        <SectionHeader
-          title="Next Episodes"
-          page={safeEpPage}
-          totalPages={epTotalPages}
-          onPrev={() => setEpPage((p) => Math.max(0, p - 1))}
-          onNext={() => setEpPage((p) => Math.min(epTotalPages - 1, p + 1))}
-        />
-        {visibleEpisodes.length > 0 ? (
-          <div className="space-y-2.5">
-            {visibleEpisodes.map((item) => (
-              <SlimCountdownBanner
-                key={item.key}
-                item={item}
+    <div className="flex flex-col items-center justify-center min-h-[460px] w-full">
+      <div className="w-full max-w-[390px] mx-auto flex flex-col gap-6">
+        {/* 1. NEXT EPISODES SECTION (hidden cleanly once confirmed 0 airing shows) */}
+        {showEpisodesSection && (
+          <div>
+            <SectionHeader
+              title="Next Episodes"
+              currentIndex={safeEpIdx}
+              totalCount={nextEpisodes.length}
+              onPrev={() => setEpPage((p) => Math.max(0, p - 1))}
+              onNext={() => setEpPage((p) => Math.min(nextEpisodes.length - 1, p + 1))}
+            />
+            {visibleEpisodes.length > 0 ? (
+              <CountdownBannerCard
+                item={visibleEpisodes[0]}
                 nowMs={nowMs}
                 onOpen={handleBannerClick}
                 onSaveWatchlist={handleSaveToWatchlist}
               />
-            ))}
-          </div>
-        ) : !alertsLoaded ? (
-          <div className="h-[94px] rounded-[16px] border border-white/[0.08] bg-[#0e0e13] animate-pulse" />
-        ) : (
-          <div className="h-[72px] rounded-[16px] border border-white/[0.08] bg-white/[0.02] flex items-center justify-center text-xs text-white/40 px-4 text-center">
-            No airing episodes in your list
+            ) : (
+              <div className="h-[134px] rounded-[18px] border border-white/[0.1] bg-[#0e0e13] animate-pulse" />
+            )}
           </div>
         )}
-      </div>
 
-      {/* 2. UPCOMING PREMIERES SECTION */}
-      <div>
-        <SectionHeader
-          title="Upcoming Premieres"
-          page={safePremPage}
-          totalPages={premTotalPages}
-          onPrev={() => setPremPage((p) => Math.max(0, p - 1))}
-          onNext={() => setPremPage((p) => Math.min(premTotalPages - 1, p + 1))}
-        />
-        {visiblePremieres.length > 0 ? (
-          <div className="space-y-2.5">
-            {visiblePremieres.map((item) => (
-              <SlimCountdownBanner
-                key={item.key}
-                item={item}
-                nowMs={nowMs}
-                onOpen={handleBannerClick}
-                onSaveWatchlist={handleSaveToWatchlist}
-              />
-            ))}
-          </div>
-        ) : discoverData === null ? (
-          <div className="space-y-2.5">
-            <div className="h-[94px] rounded-[16px] border border-white/[0.08] bg-[#0e0e13] animate-pulse" />
-            <div className="h-[94px] rounded-[16px] border border-white/[0.08] bg-[#0e0e13] animate-pulse" />
-          </div>
-        ) : (
-          <div className="h-[72px] rounded-[16px] border border-white/[0.08] bg-white/[0.02] flex items-center justify-center text-xs text-white/40 px-4 text-center">
-            No upcoming premieres scheduled
-          </div>
-        )}
+        {/* 2. UPCOMING PREMIERES SECTION */}
+        <div>
+          <SectionHeader
+            title="Upcoming Premieres"
+            currentIndex={safePremIdx}
+            totalCount={upcomingPremieres.length}
+            showSwitcher={hasEpisodes || !alertsLoaded}
+            onPrev={() => setPremPage((p) => Math.max(0, p - 1))}
+            onNext={() => setPremPage((p) => Math.min(upcomingPremieres.length - 1, p + 1))}
+          />
+          {visiblePremieres.length > 0 ? (
+            <div className="space-y-3">
+              {visiblePremieres.map((item) => (
+                <CountdownBannerCard
+                  key={item.key}
+                  item={item}
+                  nowMs={nowMs}
+                  onOpen={handleBannerClick}
+                  onSaveWatchlist={handleSaveToWatchlist}
+                />
+              ))}
+            </div>
+          ) : discoverData === null ? (
+            <div className="h-[134px] rounded-[18px] border border-white/[0.1] bg-[#0e0e13] animate-pulse" />
+          ) : (
+            <div className="h-[134px] rounded-[18px] border border-white/[0.08] bg-white/[0.02] flex items-center justify-center text-xs text-white/40 px-4 text-center">
+              No upcoming premieres scheduled
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
