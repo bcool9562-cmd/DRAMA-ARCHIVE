@@ -2,7 +2,13 @@
 
 import { Bell } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import { getNotifiableDramas, onArchiveSync, getSavedDramasSync, type UserDrama } from '@/lib/supabase/archive'
+import { onArchiveSync, getSavedDramasSync, type UserDrama } from '@/lib/supabase/archive'
+import {
+  getCachedAiringAlertsSync,
+  ensureAiringAlerts,
+  splitAlertsForNotifications,
+  subscribeAiringAlerts,
+} from '@/lib/airing/store'
 import ScenovaLogo from '@/components/brand/ScenovaLogo'
 import { haptic } from '@/lib/haptics'
 
@@ -23,25 +29,38 @@ export default function TopNavbar({
   const [isScrolled, setIsScrolled] = useState(false)
 
   useEffect(() => {
-    const current: UserDrama[] = savedDramas || getSavedDramasSync()
-    const hasWatching = current.some((d: UserDrama) => d.status === 'watching')
-    const hasWatchlist = current.some((d: UserDrama) => d.status === 'watchlist')
-    if (!hasWatching && !hasWatchlist) {
-      setNotifCount(0)
-    } else {
-      getNotifiableDramas(current).then((dramas) => setNotifCount(dramas.length))
+    let latestSaved: UserDrama[] = savedDramas || getSavedDramasSync()
+
+    const recomputeFromAlerts = (alerts: ReturnType<typeof getCachedAiringAlertsSync>['alerts']) => {
+      const { nextEpisodes, upcomingPremieres } = splitAlertsForNotifications(alerts, latestSaved)
+      setNotifCount(nextEpisodes.length + upcomingPremieres.length)
     }
 
-    const unsub = onArchiveSync((updated: UserDrama[]) => {
-      const watching = updated.some((d: UserDrama) => d.status === 'watching')
-      const watchlist = updated.some((d: UserDrama) => d.status === 'watchlist')
-      if (!watching && !watchlist) {
+    const syncAll = (dramas: UserDrama[]) => {
+      latestSaved = dramas
+      const hasActive = dramas.some((d) => d.status === 'watching' || d.status === 'watchlist')
+      if (!hasActive) {
         setNotifCount(0)
-      } else {
-        getNotifiableDramas(updated).then((dramas) => setNotifCount(dramas.length))
+        return
       }
-    })
-    return () => unsub()
+      const cached = getCachedAiringAlertsSync(dramas)
+      if (cached.hasCache) {
+        recomputeFromAlerts(cached.alerts)
+      }
+      if (!cached.isFresh || !cached.sigMatch) {
+        void ensureAiringAlerts(dramas).then((alerts) => recomputeFromAlerts(alerts))
+      }
+    }
+
+    syncAll(latestSaved)
+
+    const unsubArchive = onArchiveSync((updated) => syncAll(updated))
+    const unsubAiring = subscribeAiringAlerts((alerts) => recomputeFromAlerts(alerts))
+
+    return () => {
+      unsubArchive()
+      unsubAiring()
+    }
   }, [savedDramas])
 
   useEffect(() => {

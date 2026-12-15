@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { motion } from 'framer-motion'
-import { X, Calendar, Star, Loader2 } from 'lucide-react'
+import { X, Calendar, Loader2 } from 'lucide-react'
+import { cancelPrefetchDrama, schedulePrefetchDrama } from '@/lib/drama/cache'
 import type { TmdbPersonDetail, TmdbPersonCredit } from '@/lib/tmdb'
 import { tmdbCard, tmdbThumb } from '@/lib/image-utils'
 
@@ -151,6 +152,8 @@ function WorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: () => vo
   return (
     <button
       onClick={onClick}
+      onMouseEnter={() => schedulePrefetchDrama(work.id)}
+      onMouseLeave={() => cancelPrefetchDrama(work.id)}
       className="group flex flex-col text-left cursor-pointer touch-manipulation select-none active:scale-[0.98] transition-transform duration-150"
     >
       <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-white/[0.04]">
@@ -168,18 +171,7 @@ function WorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: () => vo
         )}
       </div>
       <div className="mt-2 text-[14px] font-semibold text-white/95 truncate w-full">{title}</div>
-      {(year || work.vote_average > 0) && (
-        <div className="mt-0.5 text-xs text-white/45 flex items-center gap-1.5">
-          {year && <span>{year}</span>}
-          {year && work.vote_average > 0 && <span className="text-white/25">·</span>}
-          {work.vote_average > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-amber-400/90 font-medium">
-              <Star size={10} className="fill-amber-400/90 text-amber-400/90" />
-              {work.vote_average.toFixed(1)}
-            </span>
-          )}
-        </div>
-      )}
+      {year && <div className="mt-0.5 text-xs text-white/45">{year}</div>}
     </button>
   )
 }

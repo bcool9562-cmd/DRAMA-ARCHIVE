@@ -30,6 +30,13 @@ import {
 } from '@/lib/supabase/archive'
 import { REGION_NAMES } from '@/components/drama/DramaDetailSheet'
 import { haptic } from '@/lib/haptics'
+import {
+  dramaDetailCache,
+  fetchDramaDetailCached,
+  isDramaDetailComplete,
+  schedulePrefetchDrama,
+  cancelPrefetchDrama,
+} from '@/lib/drama/cache'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -171,8 +178,8 @@ export default function NavStackModal({ initialStack, onEmpty, onStackChange }: 
   // Stack of pages — only the last item is rendered
   const [stack, setStack] = useState<StackItem[]>(initialStack || [])
 
-  // Client-side detail cache (survive back navigation without re-fetching)
-  const dramaCache = useRef<Map<number, Drama>>(new Map())
+  // Client-side detail cache (shared globally across hover prefetch & stack navigation)
+  const dramaCache = useRef<Map<number, Drama>>(dramaDetailCache)
   const personCache = useRef<Map<number, TmdbPersonDetail>>(new Map())
 
   // Saved dramas for single-source-of-truth status
@@ -336,7 +343,7 @@ export default function NavStackModal({ initialStack, onEmpty, onStackChange }: 
               canGoBack={stack.length > 1}
               onBack={popOne}
               onClose={closeAll}
-              onDramaClick={(id) => pushDrama(id)}
+              onDramaClick={(id, preview) => pushDrama(id, preview)}
               onForceUpdate={forceUpdate}
             />
           ) : current.type === 'photos' ? (
@@ -400,19 +407,19 @@ function DramaPage({
   const [loading, setLoading] = useState(!cached && !initialData)
   const [backdropLoaded, setBackdropLoaded] = useState(false)
 
-  // Background fetch for rich data
+  // Background fetch for rich data (uses global cache & in-flight deduplication)
   useEffect(() => {
-    if (dramaCache.has(tmdbId) && (dramaCache.get(tmdbId)?.cast?.length ?? 0) > 0) {
-      setDrama(dramaCache.get(tmdbId)!)
+    const existing = dramaCache.get(tmdbId)
+    if (isDramaDetailComplete(existing)) {
+      setDrama(existing!)
       setLoading(false)
       return
     }
     let alive = true
-    fetch(`/api/drama/${tmdbId}`)
-      .then(r => r.json())
-      .then(d => {
+    fetchDramaDetailCached(tmdbId)
+      .then((d) => {
         if (!alive) return
-        if (d && !d.error) {
+        if (d) {
           dramaCache.set(tmdbId, d)
           setDrama(d)
         }
@@ -878,7 +885,7 @@ interface PersonPageProps {
   canGoBack: boolean
   onBack: () => void
   onClose: () => void
-  onDramaClick: (id: number) => void
+  onDramaClick: (id: number, preview?: Partial<Drama>) => void
   onForceUpdate: () => void
 }
 
@@ -1033,9 +1040,26 @@ function PersonPage({ personId, personCache, backLabel, canGoBack, onBack, onClo
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-x-3 gap-y-5">
-                {dedupedWorks.slice(0, 30).map(work => (
-                  <PersonWorkCard key={work.id} work={work} onClick={() => onDramaClick(work.id)} />
-                ))}
+                {dedupedWorks.slice(0, 30).map(work => {
+                  const workTitle = work.name ?? work.title ?? ''
+                  const workYear = Number((work.first_air_date ?? work.release_date ?? '').slice(0, 4)) || 0
+                  const workPoster = work.poster_path ? resolveImageUrl(work.poster_path, 'w780') : ''
+                  return (
+                    <PersonWorkCard
+                      key={work.id}
+                      work={work}
+                      onClick={() =>
+                        onDramaClick(work.id, {
+                          tmdbId: work.id,
+                          dramaId: String(work.id),
+                          title: workTitle,
+                          posterUrl: workPoster,
+                          releaseYear: workYear,
+                        })
+                      }
+                    />
+                  )
+                })}
               </div>
             </div>
           )}
@@ -1098,6 +1122,8 @@ function PersonWorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: ()
   return (
     <button
       onClick={onClick}
+      onMouseEnter={() => schedulePrefetchDrama(work.id)}
+      onMouseLeave={() => cancelPrefetchDrama(work.id)}
       className="group flex flex-col text-left cursor-pointer touch-manipulation select-none active:scale-[0.98] transition-transform duration-150"
     >
       <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-white/[0.04]">
@@ -1117,18 +1143,7 @@ function PersonWorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: ()
         )}
       </div>
       <div className="mt-2 text-[14px] font-semibold text-white/95 truncate w-full">{title}</div>
-      {(year || work.vote_average > 0) && (
-        <div className="mt-0.5 text-xs text-white/45 flex items-center gap-1.5">
-          {year && <span>{year}</span>}
-          {year && work.vote_average > 0 && <span className="text-white/25">·</span>}
-          {work.vote_average > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-amber-400/90 font-medium">
-              <Star size={10} className="fill-amber-400/90 text-amber-400/90" />
-              {work.vote_average.toFixed(1)}
-            </span>
-          )}
-        </div>
-      )}
+      {year && <div className="mt-0.5 text-xs text-white/45">{year}</div>}
     </button>
   )
 }

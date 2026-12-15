@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getDramaDetail, getDramaSeason, type TmdbSeasonEpisode } from '@/lib/tmdb'
+import type { TmdbSeasonEpisode } from '@/lib/tmdb'
+import { getDramaDetailFast, getDramaSeasonFast } from '@/lib/tmdb-server'
 import fs from 'fs'
 import path from 'path'
 
 export const dynamic = 'force-dynamic'
-export const revalidate = 0
 
 const FIXED_USER_ID = '00000000-0000-0000-0000-000000000001'
 const TABLE = 'user_dramas_v2'
@@ -84,7 +84,7 @@ async function resolveOngoingEpisodeAlert(drama: any, detail: any, todayStr: str
       nextDate = detail.nextEpisodeDate
       nextEpNum = (detail as any).nextEpisodeNumber || nextEpNum
     } else if (detail.airingStatus === 'ongoing' && tmdbId) {
-      const season = await getDramaSeason(tmdbId, 1)
+      const season = await getDramaSeasonFast(tmdbId, 1, { revalidate: 1800, timeoutMs: 4000 })
       if (season && season.episodes && season.episodes.length > 0) {
         const upcoming = season.episodes.find(
           (e: TmdbSeasonEpisode) => e.air_date && e.air_date >= todayStr
@@ -159,13 +159,13 @@ async function computeAiringAlerts(rawDramas: any[], includeWatchlistAiring = fa
   const upcomingPremieres: any[] = []
 
   // 1. Process Watching Dramas concurrently (Ongoing Next Episodes)
-  const watchingResults = await Promise.all(
+  const watchingResults = await Promise.allSettled(
     watchingDramas.map(async (drama) => {
       const tmdbId = Number(drama.tmdb_id)
       let detail: any = null
       if (tmdbId) {
         try {
-          detail = await getDramaDetail(tmdbId)
+          detail = await getDramaDetailFast(tmdbId, { revalidate: 1800, timeoutMs: 4000 })
         } catch (err) {
           console.error(`[airing] TMDB fetch error for drama ${tmdbId}:`, err)
         }
@@ -175,12 +175,14 @@ async function computeAiringAlerts(rawDramas: any[], includeWatchlistAiring = fa
     })
   )
 
-  for (const item of watchingResults) {
-    if (item) newEpisodes.push(item)
+  for (const settled of watchingResults) {
+    if (settled.status === 'fulfilled' && settled.value) {
+      newEpisodes.push(settled.value)
+    }
   }
 
   // 2. Process Watchlist Dramas concurrently (Upcoming Premieres + optional ongoing airing episodes)
-  const watchlistResults = await Promise.all(
+  const watchlistResults = await Promise.allSettled(
     watchlistDramas.map(async (drama) => {
       let airDate = drama.first_air_date ? String(drama.first_air_date).trim() : null
       let fetchedPoster = drama.poster_url || drama.poster || null
@@ -190,7 +192,7 @@ async function computeAiringAlerts(rawDramas: any[], includeWatchlistAiring = fa
       let detail: any = null
       if (tmdbIdNum && (!airDate || airDate < todayStr || !fetchedBackdrop || includeWatchlistAiring)) {
         try {
-          detail = await getDramaDetail(tmdbIdNum)
+          detail = await getDramaDetailFast(tmdbIdNum, { revalidate: 1800, timeoutMs: 4000 })
           if (detail) {
             if ((detail as any).firstAirDate && (!airDate || airDate < todayStr || (detail as any).firstAirDate > todayStr)) {
               airDate = (detail as any).firstAirDate
@@ -236,8 +238,9 @@ async function computeAiringAlerts(rawDramas: any[], includeWatchlistAiring = fa
     })
   )
 
-  for (const item of watchlistResults) {
-    if (!item) continue
+  for (const settled of watchlistResults) {
+    if (settled.status !== 'fulfilled' || !settled.value) continue
+    const item = settled.value
     if (item.alert_type === 'episode') newEpisodes.push(item)
     else upcomingPremieres.push(item)
   }
@@ -273,7 +276,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
-        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+        'Cache-Control': 'public, s-maxage=900, stale-while-revalidate=3600',
       },
     })
   } catch (err: any) {
@@ -287,7 +290,8 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}))
     const clientDramas = Array.isArray(body?.dramas) ? body.dramas : []
-    const alerts = await computeAiringAlerts(clientDramas)
+    const includeWatchlistAiring = Boolean(body?.includeWatchlistAiring)
+    const alerts = await computeAiringAlerts(clientDramas, includeWatchlistAiring)
 
     return new NextResponse(JSON.stringify(alerts), {
       status: 200,

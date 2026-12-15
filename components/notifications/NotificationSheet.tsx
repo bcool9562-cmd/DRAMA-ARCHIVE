@@ -5,11 +5,19 @@ import SafeImage from '@/components/ui/SafeImage'
 import { resolveImageUrl, getProxyImageUrl } from '@/lib/image-utils'
 import { X, Sparkles, ChevronRight } from 'lucide-react'
 import { onArchiveSync, getSavedDramasSync, type UserDrama } from '@/lib/supabase/archive'
+import {
+  ensureAiringAlerts,
+  getCachedAiringAlertsSync,
+  splitAlertsForNotifications,
+  subscribeAiringAlerts,
+  type AiringAlertRecord,
+} from '@/lib/airing/store'
+import { cancelPrefetchDrama, schedulePrefetchDrama } from '@/lib/drama/cache'
 import { haptic } from '@/lib/haptics'
 
 interface NotificationSheetProps {
   onClose: () => void
-  onDramaClick: (tmdbId: number) => void
+  onDramaClick: (tmdbId: number, preview?: UserDrama) => void
   savedDramas?: UserDrama[]
 }
 
@@ -40,32 +48,6 @@ function getCountdownBadge(dateStr?: string | null): CountdownBadge {
   }
 }
 
-function getInitialAiringCache(currentSaved: UserDrama[]): UserDrama[] {
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = localStorage.getItem('scenova_airing_cache')
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Strictly filter cached alerts against current watchlist & watching dramas
-          const watchlistIds = new Set(
-            currentSaved.filter((s) => s.status === 'watchlist').map((s) => String(s.tmdb_id || s.drama_id))
-          )
-          const watchingIds = new Set(
-            currentSaved.filter((s) => s.status === 'watching').map((s) => String(s.tmdb_id || s.drama_id))
-          )
-          return parsed.filter(
-            (p) =>
-              (p.status === 'watchlist' && watchlistIds.has(String(p.tmdb_id || p.drama_id))) ||
-              (p.status === 'watching' && watchingIds.has(String(p.tmdb_id || p.drama_id)))
-          )
-        }
-      }
-    } catch { /* ignore */ }
-  }
-  return []
-}
-
 function AiringAlertRow({
   drama,
   kind,
@@ -74,7 +56,7 @@ function AiringAlertRow({
   itemDelay,
   onSelect,
 }: {
-  drama: UserDrama
+  drama: AiringAlertRecord
   kind: 'episode' | 'premiere'
   subtitle: string
   dateStr?: string | null
@@ -87,6 +69,8 @@ function AiringAlertRow({
   return (
     <div
       onClick={onSelect}
+      onMouseEnter={() => schedulePrefetchDrama(drama.tmdb_id)}
+      onMouseLeave={() => cancelPrefetchDrama(drama.tmdb_id)}
       style={{ animationDelay: itemDelay }}
       className="animate-alert-row relative overflow-hidden rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.06] p-3.5 transition-all duration-200 group flex items-center gap-4 cursor-pointer active:scale-[0.99]"
     >
@@ -170,11 +154,10 @@ export default function NotificationSheet({
   const [liveSavedDramas, setLiveSavedDramas] = useState<UserDrama[]>(
     () => propSavedDramas || getSavedDramasSync()
   )
-  const [rawAlerts, setRawAlerts] = useState<UserDrama[]>(() =>
-    getInitialAiringCache(liveSavedDramas)
-  )
+  const initialSync = getCachedAiringAlertsSync(propSavedDramas || getSavedDramasSync())
+  const [rawAlerts, setRawAlerts] = useState<AiringAlertRecord[]>(initialSync.alerts)
   const [loading, setLoading] = useState(
-    rawAlerts.length === 0 &&
+    !initialSync.hasCache &&
       liveSavedDramas.some((d) => d.status === 'watchlist' || d.status === 'watching')
   )
 
@@ -183,66 +166,61 @@ export default function NotificationSheet({
     if (propSavedDramas) {
       setLiveSavedDramas(propSavedDramas)
     }
-    const unsub = onArchiveSync((updated) => {
+    const unsubArchive = onArchiveSync((updated) => {
       setLiveSavedDramas(updated)
     })
-    return () => unsub()
+    const unsubAiring = subscribeAiringAlerts((alerts) => {
+      setRawAlerts(alerts)
+      setLoading(false)
+    })
+    return () => {
+      unsubArchive()
+      unsubAiring()
+    }
   }, [propSavedDramas])
 
-  // Fetch or re-sync alerts whenever watchlist or watching list changes
+  // Read shared SWR store at 0ms; silently revalidate in background without blanking existing rows
   useEffect(() => {
     const activeWatching = liveSavedDramas.filter((d) => d.status === 'watching')
     const activeWatchlist = liveSavedDramas.filter((d) => d.status === 'watchlist')
 
-    // If user has NO dramas in watching and NO dramas in watchlist, immediately show 0 alerts
     if (activeWatching.length === 0 && activeWatchlist.length === 0) {
       setRawAlerts([])
       setLoading(false)
-      try {
-        localStorage.removeItem('scenova_airing_cache')
-      } catch { /* ignore */ }
       return
     }
 
-    setLoading(true)
-    fetch('/api/airing')
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setRawAlerts(data)
-          try {
-            localStorage.setItem('scenova_airing_cache', JSON.stringify(data))
-          } catch { /* ignore */ }
-        }
+    const cached = getCachedAiringAlertsSync(liveSavedDramas)
+    if (cached.hasCache) {
+      setRawAlerts(cached.alerts)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
+
+    if (!cached.isFresh || !cached.sigMatch) {
+      let alive = true
+      ensureAiringAlerts(liveSavedDramas).then((alerts) => {
+        if (!alive) return
+        setRawAlerts(alerts)
         setLoading(false)
       })
-      .catch(() => setLoading(false))
-  }, [liveSavedDramas.length])
+      return () => {
+        alive = false
+      }
+    }
+  }, [liveSavedDramas])
 
   // STRICT RULE: Only show alerts for dramas currently in Watchlist or Watching
   const { newEpisodes, upcomingPremieres, totalAlertsCount } = useMemo(() => {
-    const activeWatchlistIds = new Set(
+    const { nextEpisodes, upcomingPremieres: premieres } = splitAlertsForNotifications(
+      rawAlerts,
       liveSavedDramas
-        .filter((d) => d.status === 'watchlist')
-        .map((d) => String(d.tmdb_id || d.drama_id))
     )
-    const activeWatchingIds = new Set(
-      liveSavedDramas
-        .filter((d) => d.status === 'watching')
-        .map((d) => String(d.tmdb_id || d.drama_id))
-    )
-
-    const nextEps = rawAlerts.filter(
-      (d) => d.status === 'watching' && activeWatchingIds.has(String(d.tmdb_id || d.drama_id))
-    )
-    const premieres = rawAlerts.filter(
-      (d) => d.status === 'watchlist' && activeWatchlistIds.has(String(d.tmdb_id || d.drama_id))
-    )
-
     return {
-      newEpisodes: nextEps,
+      newEpisodes: nextEpisodes,
       upcomingPremieres: premieres,
-      totalAlertsCount: nextEps.length + premieres.length,
+      totalAlertsCount: nextEpisodes.length + premieres.length,
     }
   }, [rawAlerts, liveSavedDramas])
 
@@ -328,7 +306,7 @@ export default function NotificationSheet({
                         itemDelay={`${staggerIndex++ * 35}ms`}
                         onSelect={() => {
                           haptic.light()
-                          onDramaClick(d.tmdb_id)
+                          onDramaClick(d.tmdb_id, d)
                         }}
                       />
                     ))}
@@ -353,7 +331,7 @@ export default function NotificationSheet({
                         itemDelay={`${staggerIndex++ * 35}ms`}
                         onSelect={() => {
                           haptic.light()
-                          onDramaClick(d.tmdb_id)
+                          onDramaClick(d.tmdb_id, d)
                         }}
                       />
                     ))}

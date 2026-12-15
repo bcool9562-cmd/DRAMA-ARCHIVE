@@ -165,19 +165,14 @@ export default function AppShell() {
       .then(res => res.ok ? res.json() : null)
       .then(data => { if (data) setDiscoverData(data) })
       .catch(() => {})
-
-    // Silently pre-fetch airing alerts on app mount for 0ms instant display
-    fetch('/api/airing')
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (Array.isArray(data) && data.length > 0 && typeof window !== 'undefined') {
-          try {
-            localStorage.setItem('scenova_airing_cache', JSON.stringify(data))
-          } catch { /* ignore */ }
-        }
-      })
-      .catch(() => {})
   }, [])
+
+  // Keep shared SWR airing alerts warm on mount and in sync with archive mutations
+  useEffect(() => {
+    void import('@/lib/airing/store').then(({ ensureAiringAlerts }) =>
+      ensureAiringAlerts(savedDramas)
+    )
+  }, [savedDramas])
 
 
   async function handleLock() {
@@ -348,9 +343,9 @@ export default function AppShell() {
       {showNotifications && (
         <NotificationSheet
           onClose={() => setShowNotifications(false)}
-          onDramaClick={(tmdbId) => {
+          onDramaClick={(tmdbId, preview) => {
             setShowNotifications(false)
-            openDrama(tmdbId)
+            openDrama(tmdbId, preview)
           }}
           savedDramas={savedDramas}
         />

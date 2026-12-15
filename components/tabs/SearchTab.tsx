@@ -17,6 +17,7 @@ import { REGION_NAMES } from '@/components/drama/DramaDetailSheet'
 import MovingPosterWall from '@/components/wall/MovingPosterWall'
 import ReleaseRadarCard from '@/components/countdown/ReleaseRadarCard'
 import { haptic } from '@/lib/haptics'
+import { cancelPrefetchDrama, schedulePrefetchDrama } from '@/lib/drama/cache'
 
 interface SearchTabProps {
   onOpenDrama: (id: number, preview?: Drama) => void
@@ -281,6 +282,8 @@ export default function SearchTab({
                 <div
                   key={drama.dramaId}
                   onClick={() => handleOpenDrama(drama)}
+                  onMouseEnter={() => schedulePrefetchDrama(drama.tmdbId)}
+                  onMouseLeave={() => cancelPrefetchDrama(drama.tmdbId)}
                   style={{ animationDelay: `${Math.min(idx * 30, 300)}ms` }}
                   className="group flex flex-col cursor-pointer touch-manipulation select-none hover:-translate-y-1.5 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 >
@@ -400,6 +403,8 @@ export default function SearchTab({
                   <div
                     key={drama.dramaId}
                     onClick={() => handleOpenDrama(drama)}
+                    onMouseEnter={() => schedulePrefetchDrama(drama.tmdbId)}
+                    onMouseLeave={() => cancelPrefetchDrama(drama.tmdbId)}
                     className="group flex flex-col cursor-pointer touch-manipulation select-none hover:-translate-y-1.5 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                   >
                     {/* Clean Frameless Poster with Apple TV+ 3D Micro-Tilt & Glass Glare */}

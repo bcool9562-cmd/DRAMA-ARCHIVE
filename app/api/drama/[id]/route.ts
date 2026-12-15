@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getDramaDetail, type Drama } from '@/lib/tmdb'
+import { type Drama } from '@/lib/tmdb'
+import { getDramaDetailFast } from '@/lib/tmdb-server'
 
 // Fast in-memory server cache (<15ms second request)
 const dramaCache = new Map<number, { data: Drama; timestamp: number }>()
-const CACHE_TTL = 24 * 60 * 60 * 1000 // 24 hours
+const CACHE_TTL = 60 * 60 * 1000 // 1 hour
 
 export async function GET(
   _req: NextRequest,
@@ -19,13 +20,13 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800',
+        'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
         'X-Cache': 'HIT',
       },
     })
   }
 
-  const drama = await getDramaDetail(tmdbId)
+  const drama = await getDramaDetailFast(tmdbId, { revalidate: 3600, timeoutMs: 4000 })
   if (!drama) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
   dramaCache.set(tmdbId, { data: drama, timestamp: Date.now() })
@@ -34,7 +35,7 @@ export async function GET(
     status: 200,
     headers: {
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800',
+      'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
       'X-Cache': 'MISS',
     },
   })

@@ -7,13 +7,17 @@ import type { UserDrama } from '@/lib/supabase/archive'
 import { getProxyImageUrl, resolveImageUrl } from '@/lib/image-utils'
 import { haptic } from '@/lib/haptics'
 import type { DiscoverData } from '@/components/tabs/SearchTab'
-
-type AiringAlertRecord = UserDrama & {
-  alert_type?: 'episode' | 'premiere'
-  backdrop_url?: string | null
-  poster?: string | null
-  backdrop?: string | null
-}
+import {
+  ensureAiringAlerts,
+  getCachedAiringAlertsSync,
+  subscribeAiringAlerts,
+  type AiringAlertRecord,
+} from '@/lib/airing/store'
+import {
+  cancelPrefetchDrama,
+  fetchDramaDetailCached,
+  schedulePrefetchDrama,
+} from '@/lib/drama/cache'
 
 interface RadarItem {
   key: string
@@ -35,7 +39,6 @@ interface ReleaseRadarCardProps {
 }
 
 const EXCLUDED_AIRING_STATUS = new Set(['completed', 'ended', 'canceled', 'cancelled'])
-const HOME_COUNTDOWN_CACHE_KEY = 'scenova_home_countdowns_v1'
 
 function getTodaySeoulStr(): string {
   try {
@@ -104,36 +107,14 @@ function formatCompactCountdown(targetMs: number, nowMs: number): string {
   return `${Math.max(1, minutes)}m`
 }
 
-function readCachedHomeAlerts(userDramas: UserDrama[]): AiringAlertRecord[] {
-  if (typeof window === 'undefined') return []
-  try {
-    const raw =
-      localStorage.getItem(HOME_COUNTDOWN_CACHE_KEY) ||
-      localStorage.getItem('scenova_airing_cache')
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-
-    const activeIds = new Set(
-      userDramas
-        .filter((d) => d.status === 'watching' || d.status === 'watchlist')
-        .map((d) => String(d.tmdb_id || d.drama_id))
-    )
-    return parsed.filter((p) => activeIds.has(String(p.tmdb_id || p.drama_id)))
-  } catch {
-    return []
-  }
-}
-
 export default function ReleaseRadarCard({
   userDramas,
   discoverData,
   onOpenDrama,
 }: ReleaseRadarCardProps) {
-  const [airingAlerts, setAiringAlerts] = useState<AiringAlertRecord[]>(() =>
-    readCachedHomeAlerts(userDramas)
-  )
-  const [alertsLoaded, setAlertsLoaded] = useState(false)
+  const initialStore = getCachedAiringAlertsSync(userDramas)
+  const [airingAlerts, setAiringAlerts] = useState<AiringAlertRecord[]>(initialStore.alerts)
+  const [alertsLoaded, setAlertsLoaded] = useState(initialStore.hasCache)
   const [activeTab, setActiveTab] = useState<'episodes' | 'premieres'>('episodes')
   const userPickedTabRef = useRef(false)
   const [selectedHeroKey, setSelectedHeroKey] = useState<string | null>(null)
@@ -165,36 +146,37 @@ export default function ReleaseRadarCard({
       return () => clearTimeout(timeout)
     }
 
-    setAiringAlerts((prev) => {
-      const validIds = new Set(active.map((d) => String(d.tmdb_id || d.drama_id)))
-      const filtered = prev.filter((a) => validIds.has(String(a.tmdb_id || a.drama_id)))
-      if (filtered.length === 0) setAlertsLoaded(false)
-      return filtered
-    })
+    const cached = getCachedAiringAlertsSync(userDramas)
+    if (cached.hasCache) {
+      setAiringAlerts(cached.alerts)
+      setAlertsLoaded(true)
+    }
 
     let cancelled = false
-    fetch('/api/airing?includeWatchlistAiring=1', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled) return
-        if (Array.isArray(data)) {
-          setAiringAlerts(data)
-          try {
-            localStorage.setItem(HOME_COUNTDOWN_CACHE_KEY, JSON.stringify(data))
-          } catch {
-            // ignore
-          }
-        }
+    const unsub = subscribeAiringAlerts((alerts) => {
+      if (!cancelled) {
+        setAiringAlerts(alerts)
         setAlertsLoaded(true)
-      })
-      .catch(() => {
-        if (!cancelled) setAlertsLoaded(true)
-      })
+      }
+    })
+
+    if (!cached.isFresh || !cached.sigMatch) {
+      ensureAiringAlerts(userDramas)
+        .then((alerts) => {
+          if (cancelled) return
+          setAiringAlerts(alerts)
+          setAlertsLoaded(true)
+        })
+        .catch(() => {
+          if (!cancelled) setAlertsLoaded(true)
+        })
+    }
 
     return () => {
       cancelled = true
+      unsub()
     }
-  }, [activeSignature, userDramas.length])
+  }, [activeSignature, userDramas])
 
   // Real-time 1-second tick, paused cleanly when browser tab is hidden
   useEffect(() => {
@@ -448,8 +430,7 @@ export default function ReleaseRadarCard({
       if (fetchedMediaRef.current.has(item.tmdbId)) continue
 
       fetchedMediaRef.current.add(item.tmdbId)
-      fetch(`/api/drama/${item.tmdbId}`)
-        .then((res) => (res.ok ? res.json() : null))
+      fetchDramaDetailCached(item.tmdbId)
         .then((detail) => {
           if (!detail) return
           const backdropUrl = detail.backdropUrl || detail.posterUrl || ''
@@ -502,7 +483,7 @@ export default function ReleaseRadarCard({
 
   if (!activeHero) {
     return (
-      <div className="relative overflow-hidden rounded-[28px] bg-[#0e0e13] border border-white/[0.08] h-[460px] w-full flex flex-col p-5 shadow-2xl">
+      <div className="relative overflow-hidden rounded-[28px] bg-[#0c0c0f] border border-white/[0.06] h-[460px] w-full flex flex-col p-5 shadow-2xl">
         <div className="h-[235px] w-full rounded-2xl bg-white/[0.04] animate-pulse" />
         <div className="mt-4 space-y-2.5 flex-1">
           <div className="h-12 rounded-2xl bg-white/[0.03] animate-pulse" />
@@ -524,13 +505,14 @@ export default function ReleaseRadarCard({
     : ''
   const heroBgSrc = w1280Backdrop || heroPosterFallback
   const heroUnits = splitHeroCountdown(activeHero.targetMs, nowMs)
+  const shortDateLabel = formatShortDate(activeHero.dateStr).toUpperCase()
   const eyebrowText =
     activeHero.tab === 'episodes'
-      ? `EPISODE ${activeHero.episodeNumber || 1}`
-      : 'SERIES PREMIERE'
+      ? `EPISODE ${activeHero.episodeNumber || 1} · ${shortDateLabel}`
+      : `SERIES PREMIERE · ${shortDateLabel}`
 
   return (
-    <div className="relative overflow-hidden rounded-[28px] bg-[#0e0e13] border border-white/[0.08] h-[460px] w-full flex flex-col shadow-2xl select-none touch-manipulation">
+    <div className="relative overflow-hidden rounded-[28px] bg-[#0c0c0f] border border-white/[0.06] h-[460px] w-full flex flex-col shadow-2xl select-none touch-manipulation">
       {/* TOP HALF (~255px): FULL-BLEED CINEMATIC COUNTDOWN HERO */}
       <div className="relative h-[255px] shrink-0 w-full flex flex-col overflow-hidden">
         {heroBgSrc && (
@@ -559,41 +541,39 @@ export default function ReleaseRadarCard({
           />
         )}
 
-        {/* Seamless dark melt into lower #0e0e13 queue surface */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0e0e13] via-[#0e0e13]/45 to-black/35" />
+        {/* Seamless bottom melt into #0c0c0f + directional scrims for crisp contrast on bright backdrops */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0c0c0f] via-[#0c0c0f]/45 to-transparent" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/75 via-black/30 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 to-transparent" />
 
-        {/* Top Control Bar */}
-        <div className="px-5 pt-4 flex items-center justify-between gap-2 relative z-10">
-          <div className="inline-flex items-center gap-1 p-1 rounded-full bg-black/40 backdrop-blur-md">
+        {/* Top Control Bar — Clean borderless editorial text tabs */}
+        <div className="px-6 pt-4 flex items-center justify-between gap-2 relative z-10">
+          <div className="flex items-center gap-5">
             <button
               type="button"
               onClick={() => handleSelectTab('episodes')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors cursor-pointer ${
+              className={`relative pb-1.5 inline-flex items-baseline text-xs transition-colors duration-200 cursor-pointer after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[1.5px] after:transition-opacity after:duration-200 ${
                 activeTab === 'episodes'
-                  ? 'bg-white/15 text-white font-semibold'
-                  : 'text-white/55 hover:text-white/85 font-medium'
+                  ? 'text-white font-semibold after:bg-white after:opacity-100'
+                  : 'text-white/55 hover:text-white/85 font-medium after:bg-white after:opacity-0'
               }`}
             >
               <span>Next Episodes</span>
-              <span className="text-[11px] opacity-65 tabular-nums">{nextEpisodes.length}</span>
+              <span className="text-[11px] text-white/40 ml-1 tabular-nums">{nextEpisodes.length}</span>
             </button>
             <button
               type="button"
               onClick={() => handleSelectTab('premieres')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-colors cursor-pointer ${
+              className={`relative pb-1.5 inline-flex items-baseline text-xs transition-colors duration-200 cursor-pointer after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[1.5px] after:transition-opacity after:duration-200 ${
                 activeTab === 'premieres'
-                  ? 'bg-white/15 text-white font-semibold'
-                  : 'text-white/55 hover:text-white/85 font-medium'
+                  ? 'text-white font-semibold after:bg-white after:opacity-100'
+                  : 'text-white/55 hover:text-white/85 font-medium after:bg-white after:opacity-0'
               }`}
             >
               <span>Premieres</span>
-              <span className="text-[11px] opacity-65 tabular-nums">{premieres.length}</span>
+              <span className="text-[11px] text-white/40 ml-1 tabular-nums">{premieres.length}</span>
             </button>
           </div>
-
-          <span className="text-xs font-medium text-white/65 bg-black/35 backdrop-blur-md px-2.5 py-1 rounded-full shrink-0">
-            {formatShortDate(activeHero.dateStr)}
-          </span>
         </div>
 
         {/* Bottom-Left Hero Title + Live Ticking Clock */}
@@ -601,15 +581,17 @@ export default function ReleaseRadarCard({
           role="button"
           tabIndex={0}
           onClick={() => handleOpenHeroDrama(activeHero)}
+          onMouseEnter={() => schedulePrefetchDrama(activeHero.tmdbId)}
+          onMouseLeave={() => cancelPrefetchDrama(activeHero.tmdbId)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault()
               handleOpenHeroDrama(activeHero)
             }
           }}
-          className="mt-auto px-6 pb-4 relative z-10 cursor-pointer group text-left"
+          className="mt-auto px-6 pb-4 relative z-10 cursor-pointer group text-left active:scale-[0.99] transition-transform duration-150"
         >
-          <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/65">
             {eyebrowText}
           </div>
 
@@ -617,10 +599,10 @@ export default function ReleaseRadarCard({
             <h2 className="text-2xl font-bold tracking-tight text-white truncate group-hover:text-white/90 transition-colors">
               {activeHero.title}
             </h2>
-            <ArrowRight className="w-4 h-4 shrink-0 text-white/60 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200" />
+            <ArrowRight className="w-4 h-4 shrink-0 text-white/60 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" />
           </div>
 
-          <div className="mt-3 flex items-baseline gap-3 sm:gap-3.5 tabular-nums">
+          <div className="mt-3 flex items-baseline gap-3 tabular-nums">
             {heroUnits.map((unit, idx) => (
               <React.Fragment key={unit.label}>
                 <div className="flex flex-col">
@@ -643,65 +625,69 @@ export default function ReleaseRadarCard({
       </div>
 
       {/* BOTTOM HALF (~205px): INTERACTIVE UP NEXT QUEUE */}
-      <div className="flex-1 px-3 pb-3 pt-1 flex flex-col justify-between overflow-y-auto scrollbar-hide">
+      <div className="flex-1 px-4 pb-3 pt-1 flex flex-col overflow-y-auto scrollbar-hide">
         {queueRows.length > 0 ? (
-          queueRows.map((row) => {
-            const thumbSrc = resolveImageUrl(
-              row.posterPathOrUrl || row.backdropPathOrUrl,
-              'w185'
-            )
-            const subtitleLabel =
-              row.tab === 'episodes'
-                ? `${row.isCrossTab ? 'Ep' : 'Episode'} ${row.episodeNumber || 1} · ${formatShortDate(row.dateStr)}`
-                : `${row.isCrossTab ? 'Premiere' : 'Series Premiere'} · ${formatShortDate(row.dateStr)}`
+          <div className="divide-y divide-white/[0.06]">
+            {queueRows.map((row) => {
+              const thumbSrc = resolveImageUrl(
+                row.posterPathOrUrl || row.backdropPathOrUrl,
+                'w185'
+              )
+              const subtitleLabel =
+                row.tab === 'episodes'
+                  ? `${row.isCrossTab ? 'Ep' : 'Episode'} ${row.episodeNumber || 1} · ${formatShortDate(row.dateStr)}`
+                  : `${row.isCrossTab ? 'Premiere' : 'Series Premiere'} · ${formatShortDate(row.dateStr)}`
 
-            return (
-              <div
-                key={row.key}
-                role="button"
-                tabIndex={0}
-                onClick={() => handleQueueClick(row)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    handleQueueClick(row)
-                  }
-                }}
-                className="flex items-center gap-3 px-3 py-2 rounded-2xl transition-colors cursor-pointer hover:bg-white/[0.04] active:bg-white/[0.06]"
-              >
-                <div className="relative w-8 h-11 rounded-md overflow-hidden shrink-0 ring-1 ring-white/10 bg-[#14141e]">
-                  {thumbSrc && (
-                    <img
-                      src={thumbSrc}
-                      alt={row.title}
-                      loading="eager"
-                      decoding="async"
-                      onError={(e) => {
-                        const proxy = getProxyImageUrl(thumbSrc, 185)
-                        if (proxy && e.currentTarget.src !== proxy) {
-                          e.currentTarget.src = proxy
-                        }
-                      }}
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13px] font-semibold text-white/90 truncate leading-tight">
-                    {row.title}
+              return (
+                <div
+                  key={row.key}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleQueueClick(row)}
+                  onMouseEnter={() => schedulePrefetchDrama(row.tmdbId)}
+                  onMouseLeave={() => cancelPrefetchDrama(row.tmdbId)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      handleQueueClick(row)
+                    }
+                  }}
+                  className="flex items-center gap-3 px-2 py-2.5 transition-colors duration-150 cursor-pointer hover:bg-white/[0.03] active:bg-white/[0.05]"
+                >
+                  <div className="relative w-8 h-11 rounded-md overflow-hidden shrink-0 ring-1 ring-white/10 bg-[#14141e]">
+                    {thumbSrc && (
+                      <img
+                        src={thumbSrc}
+                        alt={row.title}
+                        loading="eager"
+                        decoding="async"
+                        onError={(e) => {
+                          const proxy = getProxyImageUrl(thumbSrc, 185)
+                          if (proxy && e.currentTarget.src !== proxy) {
+                            e.currentTarget.src = proxy
+                          }
+                        }}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
                   </div>
-                  <div className="text-[11px] text-white/45 truncate mt-0.5">
-                    {subtitleLabel}
-                  </div>
-                </div>
 
-                <span className="text-xs font-semibold tabular-nums text-white/75 shrink-0">
-                  {formatCompactCountdown(row.targetMs, nowMs)}
-                </span>
-              </div>
-            )
-          })
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-semibold text-white/90 truncate leading-tight">
+                      {row.title}
+                    </div>
+                    <div className="text-[11px] text-white/45 truncate mt-0.5">
+                      {subtitleLabel}
+                    </div>
+                  </div>
+
+                  <span className="text-xs font-semibold tabular-nums text-white/75 shrink-0">
+                    {formatCompactCountdown(row.targetMs, nowMs)}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
         ) : (
           <div className="flex-1 flex items-center justify-center text-xs text-white/40">
             No additional upcoming releases

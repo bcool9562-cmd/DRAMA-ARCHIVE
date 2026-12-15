@@ -7,6 +7,7 @@ import { Star } from 'lucide-react'
 import { REGION_NAMES } from './DramaDetailSheet'
 import { tmdbCard } from '@/lib/image-utils'
 import { haptic } from '@/lib/haptics'
+import { cancelPrefetchDrama, schedulePrefetchDrama } from '@/lib/drama/cache'
 
 interface DramaCardProps {
   drama: UserDrama
@@ -59,8 +60,12 @@ export default function DramaCard({ drama, actions, onOpen }: DramaCardProps) {
           onOpen()
         }
       }}
+      onMouseEnter={() => schedulePrefetchDrama(drama.tmdb_id)}
       onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
+      onMouseLeave={(e) => {
+        cancelPrefetchDrama(drama.tmdb_id)
+        handleMouseLeave(e)
+      }}
       onKeyDown={(e) => {
         if (onOpen && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
