@@ -9,7 +9,7 @@ import {
   splitAlertsForNotifications,
   subscribeAiringAlerts,
 } from '@/lib/airing/store'
-import ScenovaLogo from '@/components/brand/ScenovaLogo'
+import { ScenovaBrand } from '@/components/brand/ScenovaLogo'
 import { haptic } from '@/lib/haptics'
 
 interface TopNavbarProps {
@@ -76,25 +76,19 @@ export default function TopNavbar({
     <header
       className={`fixed top-0 left-0 right-0 z-50 pt-[env(safe-area-inset-top,0px)] h-[calc(4rem+env(safe-area-inset-top,0px))] w-full transition-all duration-300 ease-out select-none transform-gpu translate-z-0 ${
         isScrolled
-          ? 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-[#050507]/68 border-b border-white/[0.08] shadow-[0_10px_30px_rgba(0,0,0,0.8)]'
-          : 'bg-[#050507] border-b border-white/[0.08]'
+          ? 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-[#09090b]/80 border-b border-white/[0.08] shadow-[0_10px_30px_rgba(0,0,0,0.8)]'
+          : 'bg-[#09090b] border-b border-white/[0.08]'
       }`}
     >
       {/* Inner centered container matches max-w-6xl mx-auto w-full px-6 */}
       <div className="max-w-6xl mx-auto w-full h-16 px-6 flex items-center justify-between">
-        {/* Brand Identity: -ml-3 sm:-ml-4 offsets logo slightly to the left of Explore without drifting far left */}
         <button
           type="button"
           onClick={onLogoClick}
-          className="-ml-3 sm:-ml-4 group flex items-center gap-2.5 hover:opacity-90 active:scale-95 transition-all duration-200 cursor-pointer touch-manipulation text-left outline-none select-none py-1"
+          className="group inline-flex items-center hover:opacity-80 active:scale-[0.98] transition-all duration-200 cursor-pointer touch-manipulation text-left outline-none select-none py-1"
           aria-label="SCENOVA Home"
         >
-          <ScenovaLogo className="w-8 h-8 flex-shrink-0 transition-transform duration-200 group-hover:scale-105" />
-
-          {/* Crisp, solid wordmark: SCEN in pure white, OVA in crisp rose-pink with ZERO outer blur/drop-shadow */}
-          <span className="font-[family-name:var(--font-unbounded)] text-[22px] font-black tracking-tight leading-none select-none text-white">
-            SCEN<span className="text-[#F472B6]">OVA</span>
-          </span>
+          <ScenovaBrand />
         </button>
 
         {/* Right Controls: Airing Alerts & Lock Archive */}

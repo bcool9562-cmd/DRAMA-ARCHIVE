@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useEffect, useLayoutEffect, useCallback } from 'react'
-import Image from 'next/image'
 import AuthScreen from '@/components/auth/AuthScreen'
 import TopNavbar from '@/components/nav/TopNavbar'
 import BottomNav, { TabId } from '@/components/nav/BottomNav'
@@ -205,9 +204,9 @@ export default function AppShell() {
     }
   }, [])
 
-  // 1. While determining lock state, render solid black screen (NO BLINK)
+  // 1. While determining lock state, render solid dark screen (NO BLINK)
   if (!isLockChecked) {
-    return <div className="fixed inset-0 bg-[#050507] z-[9999]" />
+    return <div className="fixed inset-0 bg-[#09090b] z-[9999]" />
   }
 
   // 2. While locked, render ONLY AuthScreen — never render navbar, dock, or tabs
@@ -226,65 +225,12 @@ export default function AppShell() {
   }
 
   const modalOpen = navDepth > 0 || navStack.length > 0
-  const isListTab = activeTab === 'watchlist' || activeTab === 'watching' || activeTab === 'finished'
-  const postersWithImages = savedDramas.filter(d => d.poster_url)
-  const ambientArt1 = postersWithImages[0]?.poster_url || null
-  const ambientArt2 = postersWithImages[1]?.poster_url || postersWithImages[0]?.poster_url || null
 
   return (
-    <div className={`${isListTab ? 'bg-[#09090b]' : 'bg-[#050507]'} relative min-h-screen overflow-x-hidden text-white ${modalOpen ? 'overflow-hidden' : ''}`}>
+    <div className={`bg-[#09090b] relative min-h-screen overflow-x-hidden text-white ${modalOpen ? 'overflow-hidden' : ''}`}>
       <ToastContainer />
 
-      {/* ── Ambient Background Layer System: ONLY Explore (search) has aurora/ambient canvas; list tabs stay flat #09090b ── */}
-      {/* 1. Home (Search) Top-Left Purple-Teal Aurora Bloom */}
-      <div
-        key={`home-aurora-${tabSwitchCounts.search}`}
-        className={`pointer-events-none absolute top-0 left-0 right-0 h-[620px] z-0 origin-top-left border-0 !border-none outline-none ring-0 !rounded-none shadow-none ${
-          modalOpen ? 'max-md:invisible max-md:pointer-events-none' : ''
-        } ${
-          activeTab === 'search'
-            ? 'opacity-100 animate-aurora-sweep'
-            : 'opacity-0 scale-[0.08] pointer-events-none transition-opacity duration-700 ease-in-out'
-        }`}
-        style={{
-          transformOrigin: '0% 0%',
-          background: 'radial-gradient(circle 780px at 0% 0%, rgba(124, 58, 237, 0.52) 0%, rgba(91, 33, 182, 0.28) 40%, transparent 75%), radial-gradient(circle 650px at 22% 10%, rgba(13, 148, 136, 0.22) 0%, transparent 70%)',
-          border: 'none',
-          outline: 'none',
-          boxShadow: 'none',
-          borderRadius: '0px',
-        }}
-      />
-
-      {/* Global Ambient Artwork Canvas — only on Search/Explore so list tabs stay pure flat #09090b */}
-      {!isListTab && (
-        <div className={`fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none opacity-40 ${modalOpen ? 'max-md:invisible max-md:pointer-events-none' : ''}`}>
-          {ambientArt1 && (
-            <div className="absolute -top-[15%] -left-[10%] w-[85vw] h-[85vw] max-w-[750px] max-h-[750px] transform-gpu">
-              <Image
-                src={ambientArt1}
-                alt="Ambient Canvas 1"
-                fill
-                priority
-                className="object-cover blur-[75px] saturate-[190%] opacity-50 scale-125 transition-all duration-700"
-              />
-            </div>
-          )}
-          {ambientArt2 && (
-            <div className="absolute -bottom-[15%] -right-[10%] w-[85vw] h-[85vw] max-w-[750px] max-h-[750px] transform-gpu">
-              <Image
-                src={ambientArt2}
-                alt="Ambient Canvas 2"
-                fill
-                priority
-                className="object-cover blur-[75px] saturate-[190%] opacity-45 scale-125 transition-all duration-700"
-              />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Full-Width Solid Black Top Navbar Strip */}
+      {/* Full-Width Solid #09090b Top Navbar Strip */}
       <TopNavbar
         onLogoClick={() => {
           handleTabChange('search')

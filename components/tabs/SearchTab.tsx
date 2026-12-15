@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import Image from 'next/image'
 import SafeImage from '@/components/ui/SafeImage'
 import {
-  Search, X, Loader2, Compass, Bookmark, Play,
+  Search, X, Loader2, Bookmark, Play,
 } from 'lucide-react'
 import type { Drama } from '@/lib/tmdb'
 import { tmdbCard } from '@/lib/image-utils'
@@ -212,18 +212,11 @@ export default function SearchTab({
 
   return (
     <div className="relative z-10 flex flex-col min-h-screen bg-transparent">
-      {/* 1. CLEAN EDITORIAL HEADER (NO SUBHO, NO SUBTITLE, NO COUNTER PILLS - PHOTO 2) */}
+      {/* 1. CLEAN EDITORIAL HEADER */}
       <header className="px-6 pt-6 sm:pt-8 pb-3 max-w-6xl mx-auto w-full">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-tr from-[#c24816] via-[#c80815] to-[#ff4069] text-white shadow-sm">
-              <Compass size={15} />
-            </span>
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-none">
-              Explore<span className="text-[#c80815] font-serif italic">.</span>
-            </h1>
-          </div>
-        </div>
+        <h1 className="text-[32px] font-bold tracking-[-0.03em] text-white leading-none">
+          Explore
+        </h1>
       </header>
 
       {/* 2. FLOATING iOS SPOTLIGHT SEARCH BAR */}

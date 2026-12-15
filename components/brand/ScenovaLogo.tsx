@@ -5,34 +5,37 @@ interface ScenovaLogoProps {
 }
 
 /**
- * SCENOVA Circular Brand Emblem
+ * SCENOVA Monochrome Geometric Cinema Emblem
  *
- * Clean, sharp circular emblem (w-8 h-8 rounded-full bg-gradient-to-tr from-rose-600 to-pink-400)
- * with zero outer blur/glow, containing a crisp pure-white interlocking geometric twin-ring /
- * angled cinema-lens cut SVG inside. Matches the clean, sharp weight of the Explore icon.
+ * Crisp film-frame & lens aperture vector mark rendered cleanly in monochrome white.
  */
-export default function ScenovaLogo({ className = 'w-8 h-8' }: ScenovaLogoProps) {
+export default function ScenovaLogo({ className = 'w-5 h-5 text-white' }: ScenovaLogoProps) {
   return (
-    <div
-      className={`${className} rounded-full bg-gradient-to-tr from-rose-600 to-pink-400 flex items-center justify-center flex-shrink-0 shadow-sm select-none`}
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`${className} flex-shrink-0 select-none`}
+      aria-hidden="true"
     >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="w-4.5 h-4.5 text-white"
-        aria-hidden="true"
-      >
-        {/* Upper angled cinema ring / aperture arc */}
-        <path d="M 6.5 11.5 A 5.5 5.5 0 1 1 17.5 12" />
-        {/* Lower angled cinema ring / aperture arc */}
-        <path d="M 17.5 12.5 A 5.5 5.5 0 1 1 6.5 12" />
-        {/* Angled cinema-lens aperture cut */}
-        <path d="M 7.5 16.5 L 16.5 7.5" />
-      </svg>
-    </div>
+      <rect x="2.75" y="4.5" width="18.5" height="15" rx="2.75" />
+      <path d="M7 4.5v15" strokeOpacity="0.45" />
+      <path d="M17 4.5v15" strokeOpacity="0.45" />
+      <circle cx="12" cy="12" r="2.85" />
+    </svg>
+  )
+}
+
+export function ScenovaBrand({ className = '' }: { className?: string }) {
+  return (
+    <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
+      <ScenovaLogo className="w-5 h-5 text-white" />
+      <span className="text-[15px] font-semibold tracking-[0.18em] text-white uppercase leading-none">
+        SCENOVA
+      </span>
+    </span>
   )
 }
