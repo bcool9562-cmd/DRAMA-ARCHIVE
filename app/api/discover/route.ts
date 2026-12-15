@@ -255,7 +255,9 @@ export async function GET(req: NextRequest) {
 
   try {
     const data = await buildDiscover(region)
-    cache.set(region, { data, ts: Date.now() })
+    if (data.talkOfTheTown.length >= 6) {
+      cache.set(region, { data, ts: Date.now() })
+    }
     return NextResponse.json(data, {
       headers: {
         'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',

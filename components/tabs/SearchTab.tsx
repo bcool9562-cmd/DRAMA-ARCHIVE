@@ -15,7 +15,7 @@ import {
 } from '@/lib/supabase/archive'
 import { REGION_NAMES } from '@/components/drama/DramaDetailSheet'
 import MovingPosterWall from '@/components/wall/MovingPosterWall'
-import VibeChart from '@/components/vibe/VibeChart'
+import LiveCountdownStack from '@/components/countdown/LiveCountdownStack'
 import { haptic } from '@/lib/haptics'
 
 interface SearchTabProps {
@@ -76,7 +76,6 @@ export default function SearchTab({
   const [userDramas, setUserDramas] = useState<UserDrama[]>(() => getSavedDramasSync())
   const [discoverData, setDiscoverData] = useState<DiscoverData | null>(() => propDiscoverData || null)
   const [discoverLoading, setDiscoverLoading] = useState(false)
-  const [selectedVibe, setSelectedVibe] = useState<string | null>(null)
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -352,24 +351,14 @@ export default function SearchTab({
               />
             </div>
 
-            {/* Right Card: Vibe Chart (No double border, simply "Vibe Chart", scaled w-48 h-48 donut - PHOTO 5) */}
-            <div
-              onMouseMove={handleSpotlightMove}
-              className="group lg:col-span-6 h-[460px] rounded-[28px] bg-[#101016]/85 border border-white/[0.08] shadow-2xl p-6 flex flex-col justify-between overflow-hidden relative"
-            >
-              {/* Aceternity UI Cursor-Following Border Spotlight */}
-              <div
-                className="pointer-events-none absolute -inset-px rounded-[inherit] opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10"
-                style={{
-                  background: 'radial-gradient(320px circle at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(244, 114, 182, 0.14), transparent 70%)',
-                }}
-              />
-              <VibeChart
-                savedDramas={userDramas}
-                title="Vibe Chart"
-                selectedVibe={selectedVibe}
-                onSelectVibe={(v) => setSelectedVibe(prev => prev === v ? null : v)}
-                borderless
+            {/* Right Column: Live 2-Card Cinematic Countdown Stack */}
+            <div className="lg:col-span-6">
+              <LiveCountdownStack
+                userDramas={userDramas}
+                discoverData={discoverData}
+                onOpenDrama={(id, preview) =>
+                  handleOpenDrama(preview || ({ tmdbId: id, dramaId: String(id), title: '' } as any))
+                }
               />
             </div>
 

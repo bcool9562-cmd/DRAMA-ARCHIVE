@@ -84,12 +84,14 @@ async function computeAiringAlerts(rawDramas: any[]) {
       let nextEpNum: number =
         Number(drama.next_episode_number || drama.watched_episodes) || 1
       let fetchedPosterUrl: string | null = null
+      let fetchedBackdropUrl: string | null = null
 
       if (tmdbId) {
         try {
           const detail = await getDramaDetail(tmdbId)
           if (detail) {
             fetchedPosterUrl = detail.posterUrl || null
+            fetchedBackdropUrl = detail.backdropUrl || null
 
             // CRITICAL FIX: If TMDB says drama is completed/ended/canceled,
             // NEVER generate fake future dates — skip it entirely
@@ -180,6 +182,7 @@ async function computeAiringAlerts(rawDramas: any[]) {
           ...drama,
           status: 'watching',
           poster_url: drama.poster_url || drama.poster || fetchedPosterUrl || null,
+          backdrop_url: drama.backdrop_url || drama.backdrop || fetchedBackdropUrl || null,
           next_episode_date: nextDate,
           next_episode_number: nextEpNum,
         }
@@ -192,32 +195,43 @@ async function computeAiringAlerts(rawDramas: any[]) {
     if (item) newEpisodes.push(item)
   }
 
-  // 2. Process Watchlist Dramas (Upcoming Premieres)
-  for (const drama of watchlistDramas) {
-    let airDate = drama.first_air_date ? String(drama.first_air_date).trim() : null
-    let fetchedPoster = drama.poster_url || drama.poster || null
+  // 2. Process Watchlist Dramas concurrently (Upcoming Premieres)
+  const watchlistResults = await Promise.all(
+    watchlistDramas.map(async (drama) => {
+      let airDate = drama.first_air_date ? String(drama.first_air_date).trim() : null
+      let fetchedPoster = drama.poster_url || drama.poster || null
+      let fetchedBackdrop = drama.backdrop_url || drama.backdrop || null
 
-    // If first_air_date is missing or in the past, verify with TMDB
-    const tmdbIdNum = Number(drama.tmdb_id)
-    if ((!airDate || airDate < todayStr) && tmdbIdNum) {
-      try {
-        const detail = await getDramaDetail(tmdbIdNum)
-        if (detail && (detail as any).firstAirDate) {
-          airDate = (detail as any).firstAirDate
-          fetchedPoster = fetchedPoster || detail.posterUrl
+      const tmdbIdNum = Number(drama.tmdb_id)
+      if (tmdbIdNum && (!airDate || airDate < todayStr || !fetchedBackdrop)) {
+        try {
+          const detail = await getDramaDetail(tmdbIdNum)
+          if (detail) {
+            if ((!airDate || airDate < todayStr) && (detail as any).firstAirDate) {
+              airDate = (detail as any).firstAirDate
+            }
+            fetchedPoster = fetchedPoster || detail.posterUrl || null
+            fetchedBackdrop = fetchedBackdrop || detail.backdropUrl || null
+          }
+        } catch {}
+      }
+
+      // Only include if premiere is today or in the future
+      if (airDate && airDate >= todayStr) {
+        return {
+          ...drama,
+          status: 'watchlist',
+          poster_url: fetchedPoster,
+          backdrop_url: fetchedBackdrop,
+          first_air_date: airDate,
         }
-      } catch {}
-    }
+      }
+      return null
+    })
+  )
 
-    // Only include if premiere is today or in the future
-    if (airDate && airDate >= todayStr) {
-      upcomingPremieres.push({
-        ...drama,
-        status: 'watchlist',
-        poster_url: fetchedPoster,
-        first_air_date: airDate,
-      })
-    }
+  for (const item of watchlistResults) {
+    if (item) upcomingPremieres.push(item)
   }
 
   return [...newEpisodes, ...upcomingPremieres]
