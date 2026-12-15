@@ -61,6 +61,67 @@ function getInitialAiringCache(currentSaved: UserDrama[]): UserDrama[] {
   return []
 }
 
+function AiringAlertRow({
+  drama,
+  subtitle,
+  dateStr,
+  itemDelay,
+  onSelect,
+}: {
+  drama: UserDrama
+  subtitle: string
+  dateStr?: string | null
+  itemDelay: string
+  onSelect: () => void
+}) {
+  const countdown = formatAiringCountdown(dateStr)
+  return (
+    <div
+      onClick={onSelect}
+      style={{ animationDelay: itemDelay }}
+      className="animate-alert-row p-3.5 hover:bg-white/[0.04] active:bg-white/[0.06] flex items-center justify-between gap-3.5 transition-colors cursor-pointer group"
+    >
+      {/* Left: Poster + Title + Native Title + Plain Metadata */}
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="relative h-16 w-12 flex-shrink-0 overflow-hidden rounded-lg bg-[#14141e]">
+          <SafeImage
+            src={drama.poster_url}
+            alt={drama.title}
+            size="w342"
+            proxyWidth={342}
+            fill
+            className="object-cover"
+            sizes="48px"
+            fallbackText="?"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h4 className="text-[14px] font-bold text-white tracking-tight truncate group-hover:text-white/95 transition-colors">
+            {drama.title}
+          </h4>
+          {drama.native_title && (
+            <p className="text-[11px] text-white/40 truncate">
+              {drama.native_title}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-white/50 truncate">{subtitle}</p>
+        </div>
+      </div>
+
+      {/* Right: Crisp Countdown Text + Subtle Chevron */}
+      <div className="flex items-center gap-1.5 flex-shrink-0">
+        <span className="text-xs font-semibold text-white/90">
+          {countdown.text}
+        </span>
+        <ChevronRight
+          size={15}
+          className="text-white/40 group-hover:text-white group-hover:translate-x-0.5 transition"
+        />
+      </div>
+    </div>
+  )
+}
+
 export default function NotificationSheet({
   onClose,
   onDramaClick,
@@ -157,20 +218,14 @@ export default function NotificationSheet({
     >
       {/* Floating 4-Corner Rounded Glass Card with Smooth Entrance Animation (400ms cubic-bezier(0.16, 1, 0.3, 1)) */}
       <div
-        className="fixed top-20 left-1/2 -translate-x-1/2 sm:left-auto sm:right-8 sm:translate-x-0 w-[calc(100vw-24px)] max-w-[420px] max-h-[80vh] flex flex-col overflow-hidden rounded-[28px] bg-[#101018]/90 max-md:backdrop-blur-none md:backdrop-blur-3xl border border-white/[0.18] shadow-[inset_0_1px_1px_rgba(255,255,255,0.35),0_24px_60px_rgba(0,0,0,0.85)] z-[125] animate-alerts-entrance max-sm:origin-top sm:origin-top-right"
+        className="fixed top-20 left-1/2 -translate-x-1/2 sm:left-auto sm:right-8 sm:translate-x-0 w-[calc(100vw-24px)] max-w-[420px] max-h-[80vh] flex flex-col overflow-hidden rounded-[28px] bg-[#0b0b0f]/95 max-md:backdrop-blur-none md:backdrop-blur-2xl border border-white/[0.10] shadow-[0_24px_60px_rgba(0,0,0,0.85)] z-[125] animate-alerts-entrance max-sm:origin-top sm:origin-top-right"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Living Flow ambient light header glow */}
-        <div className="pointer-events-none absolute -top-20 inset-x-0 h-48 bg-[radial-gradient(ellipse_at_top,rgba(168,85,247,0.35),rgba(244,63,94,0.18)_50%,transparent_80%)]" />
-
         {/* Clean Header Row: Title + Close Button */}
-        <div className="relative z-10 px-5 pt-4 pb-4 border-b border-white/[0.10] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-[18px] sm:text-[20px] font-bold tracking-tight text-white flex items-baseline">
-              Airing Alerts
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-400 shadow-[0_0_8px_#a78bfa] inline-block ml-1.5 mb-0.5" />
-            </h2>
-          </div>
+        <div className="px-5 pt-4 pb-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+          <h2 className="text-[18px] sm:text-[20px] font-bold tracking-tight text-white">
+            Airing Alerts
+          </h2>
 
           {/* Close button */}
           <button
@@ -179,7 +234,7 @@ export default function NotificationSheet({
               haptic.light()
               onClose()
             }}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.12] text-white/70 hover:text-white transition active:scale-90 cursor-pointer"
+            className="flex w-8 h-8 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/70 hover:text-white transition active:scale-90 cursor-pointer"
             aria-label="Close"
           >
             <X size={16} />
@@ -187,26 +242,25 @@ export default function NotificationSheet({
         </div>
 
         {/* Subtitle Bar */}
-        <div className="relative z-10 px-5 py-2 bg-white/[0.02] border-b border-white/[0.06] flex items-center justify-between text-[11px] text-white/45">
+        <div className="px-5 py-2.5 bg-white/[0.02] border-b border-white/[0.06] flex items-center justify-between text-[11px] text-white/45">
           <span>Track upcoming episodes & series premieres</span>
-          <span className="font-semibold text-white/60">{totalAlertsCount} alerts</span>
+          <span className="font-semibold text-white/60">
+            {totalAlertsCount} {totalAlertsCount === 1 ? 'alert' : 'alerts'}
+          </span>
         </div>
 
         {/* Content list */}
         <div className="flex-1 overflow-y-auto px-5 py-5 scrollbar-hide space-y-6">
           {loading ? (
-            <div className="space-y-3 pt-2">
+            <div className="bg-[#0d0d10] border border-white/[0.08] rounded-2xl divide-y divide-white/[0.06] overflow-hidden">
               {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-20 rounded-[22px] bg-white/[0.04] border border-white/[0.08] animate-pulse"
-                />
+                <div key={i} className="h-20 bg-white/[0.02] animate-pulse" />
               ))}
             </div>
           ) : totalAlertsCount === 0 ? (
             <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3.5 text-center px-4">
-              <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-white/[0.06] border border-white/[0.12] shadow-lg shadow-purple-900/20">
-                <Sparkles size={26} className="text-purple-300" />
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.05]">
+                <Sparkles size={24} className="text-white/50" />
               </div>
               <div>
                 <p className="text-[15px] font-bold text-white">All Caught Up</p>
@@ -220,87 +274,23 @@ export default function NotificationSheet({
               {/* 1. Next Episodes (Ongoing Watching Dramas) */}
               {newEpisodes.length > 0 && (
                 <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="w-1.5 h-1.5 rounded-full bg-purple-400 shadow-[0_0_6px_#c084fc]" />
-                    <h3 className="text-[13px] font-semibold text-white/70 tracking-tight">
-                      Next Episodes
-                    </h3>
-                  </div>
-                  <div className="space-y-2.5">
-                    {newEpisodes.map((d) => {
-                      const countdown = formatAiringCountdown(d.next_episode_date)
-                      const itemDelay = `${staggerIndex++ * 35}ms`
-                      return (
-                        <div
-                          key={`watching-${d.drama_id}`}
-                          onClick={() => {
-                            haptic.light()
-                            onDramaClick(d.tmdb_id)
-                          }}
-                          style={{ animationDelay: itemDelay }}
-                          className="
-                            animate-alert-row relative overflow-hidden rounded-[22px] bg-white/[0.06] hover:bg-white/[0.10]
-                            max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/[0.14] p-3 flex items-center justify-between gap-3.5
-                            shadow-[inset_0_1px_1px_rgba(255,255,255,0.2),0_8px_20px_rgba(0,0,0,0.35)]
-                            transition-all duration-250 active:scale-[0.98] cursor-pointer group
-                          "
-                        >
-                          {/* Directional Living Flow edge glow */}
-                          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_0%_50%,rgba(168,85,247,0.28),transparent_65%)]" />
-
-                          {/* Left: Poster + Title + Episode badge */}
-                          <div className="relative z-10 flex items-center gap-3 min-w-0">
-                            <div className="relative h-16 w-12 flex-shrink-0 overflow-hidden rounded-[12px] bg-[#14141e] shadow-md border border-white/[0.12]">
-                              <SafeImage
-                                src={d.poster_url}
-                                alt={d.title}
-                                size="w342"
-                                proxyWidth={342}
-                                fill
-                                className="object-cover"
-                                sizes="48px"
-                                fallbackText="?"
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <h4 className="text-[14px] font-bold text-white tracking-tight truncate group-hover:text-purple-200 transition-colors">
-                                {d.title}
-                              </h4>
-                              {d.native_title && (
-                                <p className="text-[11px] text-white/40 truncate">
-                                  {d.native_title}
-                                </p>
-                              )}
-                              <div className="mt-1 flex items-center gap-2">
-                                <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/20 border border-purple-400/30 px-2 py-0.5 text-[10px] font-bold text-purple-200">
-                                  Episode {d.next_episode_number || d.watched_episodes || 1}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Right: Luminous Glass Countdown Pill */}
-                          <div className="relative z-10 flex items-center gap-2 flex-shrink-0">
-                            <span
-                              className={`
-                                rounded-full border px-3 py-1.5 text-xs font-bold text-white shadow-lg
-                                ${
-                                  countdown.isHot
-                                    ? 'bg-gradient-to-r from-purple-500/40 to-pink-500/40 border-purple-400/40 shadow-[0_0_16px_rgba(168,85,247,0.35)]'
-                                    : 'bg-white/[0.12] border-white/[0.2] shadow-[0_0_12px_rgba(255,255,255,0.1)]'
-                                }
-                              `}
-                            >
-                              {countdown.text}
-                            </span>
-                            <ChevronRight
-                              size={15}
-                              className="text-white/40 group-hover:text-white group-hover:translate-x-0.5 transition"
-                            />
-                          </div>
-                        </div>
-                      )
-                    })}
+                  <h3 className="text-[13px] font-semibold text-white/70 tracking-tight mb-2.5">
+                    Next Episodes
+                  </h3>
+                  <div className="bg-[#0d0d10] border border-white/[0.08] rounded-2xl divide-y divide-white/[0.06] overflow-hidden">
+                    {newEpisodes.map((d) => (
+                      <AiringAlertRow
+                        key={`watching-${d.drama_id}`}
+                        drama={d}
+                        subtitle={`Episode ${d.next_episode_number || d.watched_episodes || 1}`}
+                        dateStr={d.next_episode_date}
+                        itemDelay={`${staggerIndex++ * 35}ms`}
+                        onSelect={() => {
+                          haptic.light()
+                          onDramaClick(d.tmdb_id)
+                        }}
+                      />
+                    ))}
                   </div>
                 </div>
               )}
@@ -308,87 +298,23 @@ export default function NotificationSheet({
               {/* 2. Upcoming Premieres (Watchlist Dramas) */}
               {upcomingPremieres.length > 0 && (
                 <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_#fb7185]" />
-                    <h3 className="text-[13px] font-semibold text-white/70 tracking-tight">
-                      Upcoming Premieres
-                    </h3>
-                  </div>
-                  <div className="space-y-2.5">
-                    {upcomingPremieres.map((d) => {
-                      const countdown = formatAiringCountdown(d.first_air_date)
-                      const itemDelay = `${staggerIndex++ * 35}ms`
-                      return (
-                        <div
-                          key={`watchlist-${d.drama_id}`}
-                          onClick={() => {
-                            haptic.light()
-                            onDramaClick(d.tmdb_id)
-                          }}
-                          style={{ animationDelay: itemDelay }}
-                          className="
-                            animate-alert-row relative overflow-hidden rounded-[22px] bg-white/[0.06] hover:bg-white/[0.10]
-                            max-md:backdrop-blur-none md:backdrop-blur-xl border border-white/[0.14] p-3 flex items-center justify-between gap-3.5
-                            shadow-[inset_0_1px_1px_rgba(255,255,255,0.2),0_8px_20px_rgba(0,0,0,0.35)]
-                            transition-all duration-250 active:scale-[0.98] cursor-pointer group
-                          "
-                        >
-                          {/* Directional Living Flow edge glow */}
-                          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_0%_50%,rgba(244,63,94,0.28),transparent_65%)]" />
-
-                          {/* Left: Poster + Title + Premiere badge */}
-                          <div className="relative z-10 flex items-center gap-3 min-w-0">
-                            <div className="relative h-16 w-12 flex-shrink-0 overflow-hidden rounded-[12px] bg-[#14141e] shadow-md border border-white/[0.12]">
-                              <SafeImage
-                                src={d.poster_url}
-                                alt={d.title}
-                                size="w342"
-                                proxyWidth={342}
-                                fill
-                                className="object-cover"
-                                sizes="48px"
-                                fallbackText="?"
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <h4 className="text-[14px] font-bold text-white tracking-tight truncate group-hover:text-rose-200 transition-colors">
-                                {d.title}
-                              </h4>
-                              {d.native_title && (
-                                <p className="text-[11px] text-white/40 truncate">
-                                  {d.native_title}
-                                </p>
-                              )}
-                              <div className="mt-1 flex items-center gap-2">
-                                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-400/30 px-2 py-0.5 text-[10px] font-bold text-rose-200">
-                                  Series Premiere
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Right: Luminous Glass Countdown Pill */}
-                          <div className="relative z-10 flex items-center gap-2 flex-shrink-0">
-                            <span
-                              className={`
-                                rounded-full border px-3 py-1.5 text-xs font-bold text-white shadow-lg
-                                ${
-                                  countdown.isHot
-                                    ? 'bg-gradient-to-r from-rose-500/40 to-pink-500/40 border-rose-400/40 shadow-[0_0_16px_rgba(244,63,94,0.35)]'
-                                    : 'bg-white/[0.12] border-white/[0.2] shadow-[0_0_12px_rgba(255,255,255,0.1)]'
-                                }
-                              `}
-                            >
-                              {countdown.text}
-                            </span>
-                            <ChevronRight
-                              size={15}
-                              className="text-white/40 group-hover:text-white group-hover:translate-x-0.5 transition"
-                            />
-                          </div>
-                        </div>
-                      )
-                    })}
+                  <h3 className="text-[13px] font-semibold text-white/70 tracking-tight mb-2.5">
+                    Upcoming Premieres
+                  </h3>
+                  <div className="bg-[#0d0d10] border border-white/[0.08] rounded-2xl divide-y divide-white/[0.06] overflow-hidden">
+                    {upcomingPremieres.map((d) => (
+                      <AiringAlertRow
+                        key={`watchlist-${d.drama_id}`}
+                        drama={d}
+                        subtitle="Series Premiere"
+                        dateStr={d.first_air_date}
+                        itemDelay={`${staggerIndex++ * 35}ms`}
+                        onSelect={() => {
+                          haptic.light()
+                          onDramaClick(d.tmdb_id)
+                        }}
+                      />
+                    ))}
                   </div>
                 </div>
               )}

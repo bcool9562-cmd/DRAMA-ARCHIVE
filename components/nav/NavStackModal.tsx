@@ -792,32 +792,7 @@ function DramaPage({
           {drama.directors && drama.directors.length > 0 && (
             <div className="mb-7 animate-modal-section-5">
               <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-3">Direction</h3>
-              <div className="flex flex-wrap gap-2.5">
-                {drama.directors.map(d => (
-                  <button
-                    key={d.id}
-                    onClick={() => onPersonClick(d.id, d.name)}
-                    className="flex items-center gap-2.5 rounded-full bg-[#101017] border border-white/[0.08] px-4 py-2 hover:bg-white/[0.14] transition-transform duration-150 active:scale-95 cursor-pointer touch-manipulation shadow-sm"
-                  >
-                    {d.profile_path ? (
-                      <div className="relative h-6 w-6 overflow-hidden rounded-full border border-white/25">
-                        <SafeImage
-                          src={resolveImageUrl(d.profile_path, 'w185')}
-                          size="w185"
-                          alt={d.name}
-                          fill
-                          loading="lazy"
-                          className="object-cover object-top"
-                          fallbackText="?"
-                        />
-                      </div>
-                    ) : (
-                      <div className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[10px] text-white/50">?</div>
-                    )}
-                    <span className="text-xs font-semibold text-white/90">{d.name}</span>
-                  </button>
-                ))}
-              </div>
+              <DirectorList directors={drama.directors} onPersonClick={onPersonClick} />
             </div>
           )}
 
@@ -1057,7 +1032,7 @@ function PersonPage({ personId, personCache, backLabel, canGoBack, onBack, onClo
                   <span className="text-xs text-white/45 font-normal ml-1.5">{dedupedWorks.length} Titles</span>
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-3 gap-x-3 gap-y-5">
                 {dedupedWorks.slice(0, 30).map(work => (
                   <PersonWorkCard key={work.id} work={work} onClick={() => onDramaClick(work.id)} />
                 ))}
@@ -1072,6 +1047,49 @@ function PersonPage({ personId, personCache, backLabel, canGoBack, onBack, onClo
   )
 }
 
+function DirectorList({
+  directors,
+  onPersonClick,
+}: {
+  directors: { id: number; name: string; profile_path?: string | null }[]
+  onPersonClick: (id: number, name: string) => void
+}) {
+  return (
+    <div className="flex flex-wrap gap-x-6 gap-y-2">
+      {directors.map((d) => (
+        <button
+          key={d.id}
+          type="button"
+          onClick={() => onPersonClick(d.id, d.name)}
+          className="inline-flex items-center gap-3 py-1 group cursor-pointer touch-manipulation active:scale-[0.98] transition-transform text-left"
+        >
+          {d.profile_path ? (
+            <div className="relative w-10 h-10 flex-shrink-0 overflow-hidden rounded-full bg-white/[0.06]">
+              <SafeImage
+                src={resolveImageUrl(d.profile_path, 'w185')}
+                size="w185"
+                alt={d.name}
+                fill
+                loading="lazy"
+                className="w-10 h-10 rounded-full object-cover object-top"
+                fallbackText="?"
+              />
+            </div>
+          ) : (
+            <div className="flex w-10 h-10 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-xs font-medium text-white/50">
+              ?
+            </div>
+          )}
+          <span className="text-[15px] font-medium text-white/90 group-hover:text-white transition-colors">
+            {d.name}
+          </span>
+          <ChevronRight className="w-4 h-4 text-white/40 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function PersonWorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: () => void }) {
   const title = work.name ?? work.title ?? ''
   const year = (work.first_air_date ?? work.release_date ?? '').slice(0, 4)
@@ -1080,16 +1098,16 @@ function PersonWorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: ()
   return (
     <button
       onClick={onClick}
-      className="flex flex-col gap-1 rounded-2xl overflow-hidden border border-white/[0.08] bg-[#14141c]/95 hover:border-white/20 transition-transform duration-150 active:scale-95 group text-left cursor-pointer touch-manipulation"
+      className="group flex flex-col text-left cursor-pointer touch-manipulation select-none active:scale-[0.98] transition-transform duration-150"
     >
-      <div className="relative aspect-[2/3] w-full bg-white/[0.05]">
+      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-white/[0.04]">
         {posterSrc ? (
           <SafeImage
             src={posterSrc}
             size="w342"
             alt={title}
             fill
-            className="object-cover"
+            className="object-cover group-hover:scale-[1.02] transition-transform duration-200"
             sizes="(max-width: 640px) 30vw, 120px"
             loading="lazy"
             fallbackText="No img"
@@ -1098,18 +1116,19 @@ function PersonWorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: ()
           <div className="h-full w-full flex items-center justify-center text-white/15 text-[10px]">No img</div>
         )}
       </div>
-      <div className="p-2">
-        <div className="text-[11px] font-semibold text-white/80 leading-tight line-clamp-1">{title}</div>
-        <div className="flex items-center justify-between mt-1">
-          {year && <span className="text-[10px] text-white/35">{year}</span>}
+      <div className="mt-2 text-[14px] font-semibold text-white/95 truncate w-full">{title}</div>
+      {(year || work.vote_average > 0) && (
+        <div className="mt-0.5 text-xs text-white/45 flex items-center gap-1.5">
+          {year && <span>{year}</span>}
+          {year && work.vote_average > 0 && <span className="text-white/25">·</span>}
           {work.vote_average > 0 && (
-            <span className="flex items-center gap-0.5 text-[10px] text-amber-300 font-bold">
-              <Star size={9} className="fill-amber-300 text-amber-300" />
+            <span className="inline-flex items-center gap-0.5 text-amber-400/90 font-medium">
+              <Star size={10} className="fill-amber-400/90 text-amber-400/90" />
               {work.vote_average.toFixed(1)}
             </span>
           )}
         </div>
-      </div>
+      )}
     </button>
   )
 }
@@ -1226,30 +1245,7 @@ function CastGridPage({
         {directors.length > 0 && (
           <div className="mb-5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-3">Direction</h3>
-            <div className="flex flex-wrap gap-2.5">
-              {directors.map(d => (
-                <button
-                  key={d.id}
-                  onClick={() => onPersonClick(d.id, d.name)}
-                  className="flex items-center gap-2.5 rounded-full bg-[#181822] border border-white/[0.12] px-4 py-2 active:scale-95 transition-transform duration-150 cursor-pointer touch-manipulation"
-                >
-                  {d.profile_path ? (
-                    <div className="relative h-6 w-6 overflow-hidden rounded-full border border-white/20">
-                      <SafeImage
-                        src={resolveImageUrl(d.profile_path, 'w185')}
-                        size="w185"
-                        alt={d.name}
-                        fill
-                        loading="lazy"
-                        className="object-cover object-top"
-                        fallbackText="?"
-                      />
-                    </div>
-                  ) : <div className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[10px] text-white/50">?</div>}
-                  <span className="text-xs font-semibold text-white/90">{d.name}</span>
-                </button>
-              ))}
-            </div>
+            <DirectorList directors={directors} onPersonClick={onPersonClick} />
           </div>
         )}
         <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-3">Cast</h3>

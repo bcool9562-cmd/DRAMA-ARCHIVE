@@ -6,7 +6,7 @@ import SafeImage from '@/components/ui/SafeImage'
 import { resolveImageUrl } from '@/lib/image-utils'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  X, Bookmark, Play, CheckCircle, Star, Maximize2
+  X, Bookmark, Play, CheckCircle, Star, Maximize2, ChevronRight
 } from 'lucide-react'
 import type { Drama } from '@/lib/tmdb'
 import {
@@ -517,31 +517,35 @@ export default function DramaDetailSheet({
                 <h3 className="text-xs font-bold uppercase tracking-wider text-white/35 mb-3">
                   Direction
                 </h3>
-                <div className="flex flex-wrap gap-2.5">
+                <div className="flex flex-wrap gap-x-6 gap-y-2">
                   {drama.directors.map((d) => (
                     <button
                       key={d.id}
+                      type="button"
                       onClick={() => onPersonClick(d.id, d.name)}
-                      className="flex items-center gap-2.5 rounded-full bg-[#181822] border border-white/[0.12] px-4 py-2 hover:bg-white/[0.12] transition active:scale-95 cursor-pointer touch-manipulation"
+                      className="inline-flex items-center gap-3 py-1 group cursor-pointer touch-manipulation active:scale-[0.98] transition-transform text-left"
                     >
                       {d.profile_path ? (
-                        <div className="relative h-6 w-6 overflow-hidden rounded-full border border-white/20">
+                        <div className="relative w-10 h-10 flex-shrink-0 overflow-hidden rounded-full bg-white/[0.06]">
                           <SafeImage
                             src={resolveImageUrl(d.profile_path, 'w185')}
                             size="w185"
                             alt={d.name}
                             fill
                             loading="lazy"
-                            className="object-cover object-top"
+                            className="w-10 h-10 rounded-full object-cover object-top"
                             fallbackText="?"
                           />
                         </div>
                       ) : (
-                        <div className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[10px] text-white/50">
+                        <div className="flex w-10 h-10 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-xs font-medium text-white/50">
                           ?
                         </div>
                       )}
-                      <span className="text-xs font-semibold text-white/90">{d.name}</span>
+                      <span className="text-[15px] font-medium text-white/90 group-hover:text-white transition-colors">
+                        {d.name}
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-white/40 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
                     </button>
                   ))}
                 </div>

@@ -129,7 +129,7 @@ export default function PersonProfileSheet({
             {dedupedWorks.length > 0 && (
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-widest text-white/30 mb-3">Other Works</h3>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-3 gap-x-3 gap-y-5">
                   {dedupedWorks.slice(0, 30).map(work => (
                     <WorkCard key={work.id} work={work} onClick={() => onDramaClick(work.id)} />
                   ))}
@@ -151,15 +151,15 @@ function WorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: () => vo
   return (
     <button
       onClick={onClick}
-      className="flex flex-col gap-1 rounded-2xl overflow-hidden border border-white/[0.08] bg-white/[0.04] hover:border-white/20 transition group text-left cursor-pointer"
+      className="group flex flex-col text-left cursor-pointer touch-manipulation select-none active:scale-[0.98] transition-transform duration-150"
     >
-      <div className="relative aspect-[2/3] w-full bg-white/[0.05]">
+      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-white/[0.04]">
         {posterSrc ? (
           <Image
             src={posterSrc}
             alt={title}
             fill
-            className="object-cover transition-transform duration-300 group-hover:scale-105"
+            className="object-cover group-hover:scale-[1.02] transition-transform duration-200"
             sizes="(max-width: 640px) 30vw, 120px"
             loading="lazy"
           />
@@ -167,18 +167,19 @@ function WorkCard({ work, onClick }: { work: TmdbPersonCredit; onClick: () => vo
           <div className="h-full w-full flex items-center justify-center text-white/15 text-[10px]">No img</div>
         )}
       </div>
-      <div className="p-2">
-        <div className="text-[11px] font-semibold text-white/80 leading-tight line-clamp-1">{title}</div>
-        <div className="flex items-center justify-between mt-1">
-          {year && <span className="text-[10px] text-white/35">{year}</span>}
+      <div className="mt-2 text-[14px] font-semibold text-white/95 truncate w-full">{title}</div>
+      {(year || work.vote_average > 0) && (
+        <div className="mt-0.5 text-xs text-white/45 flex items-center gap-1.5">
+          {year && <span>{year}</span>}
+          {year && work.vote_average > 0 && <span className="text-white/25">·</span>}
           {work.vote_average > 0 && (
-            <span className="flex items-center gap-0.5 text-[10px] text-amber-300 font-bold">
-              <Star size={9} className="fill-amber-300 text-amber-300" />
+            <span className="inline-flex items-center gap-0.5 text-amber-400/90 font-medium">
+              <Star size={10} className="fill-amber-400/90 text-amber-400/90" />
               {work.vote_average.toFixed(1)}
             </span>
           )}
         </div>
-      </div>
+      )}
     </button>
   )
 }

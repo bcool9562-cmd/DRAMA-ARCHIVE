@@ -1,7 +1,6 @@
 'use client'
 
-import { Bell, Gamepad2 } from 'lucide-react'
-import Link from 'next/link'
+import { Bell } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { getNotifiableDramas, onArchiveSync, getSavedDramasSync, type UserDrama } from '@/lib/supabase/archive'
 import ScenovaLogo from '@/components/brand/ScenovaLogo'
@@ -79,27 +78,8 @@ export default function TopNavbar({
           </span>
         </button>
 
-        {/* Right Controls: Airing Alerts & Lock Archive (+ PC-only SCENOVA Play entry) */}
+        {/* Right Controls: Airing Alerts & Lock Archive */}
         <div className="relative flex items-center gap-2">
-          {/* PC-Only Entry to SCENOVA Play (hidden < 1024px so Phone View/APK stay 100% untouched) */}
-          <Link
-            href="/play"
-            onClick={() => haptic.light()}
-            className="
-              hidden lg:inline-flex h-9 px-3.5 rounded-full bg-gradient-to-r from-rose-500/20 via-pink-500/15 to-purple-500/20
-              hover:from-rose-500/35 hover:via-pink-500/25 hover:to-purple-500/35
-              backdrop-blur-xl border border-pink-400/30 text-pink-100
-              items-center gap-2 text-xs font-semibold
-              cursor-pointer select-none
-              hover:scale-[1.04] active:scale-[0.96]
-              transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]
-            "
-            aria-label="Open SCENOVA Play"
-          >
-            <Gamepad2 size={14} strokeWidth={2.2} className="text-pink-300" />
-            <span>Play</span>
-          </Link>
-
           {/* Airing Alerts Capsule */}
           <button
             type="button"
