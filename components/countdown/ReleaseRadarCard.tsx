@@ -29,7 +29,150 @@ interface RadarItem {
   targetMs: number
   backdropPathOrUrl: string
   posterPathOrUrl: string
+  logoUrl: string
+  network: string
+  networkLogoUrl: string
   discoverDrama?: Drama
+}
+
+interface ResolvedMediaEntry {
+  backdropUrl?: string
+  posterUrl?: string
+  logoUrl?: string | null
+  network?: string | null
+  networkLogoUrl?: string | null
+}
+
+const DEFAULT_RADAR_ACCENT = '#fb7185'
+const accentCache = new Map<string, string>()
+const pendingAccentMap = new Map<string, Promise<string>>()
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255
+  const gn = g / 255
+  const bn = b / 255
+  const max = Math.max(rn, gn, bn)
+  const min = Math.min(rn, gn, bn)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h = 0
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0)
+  else if (max === gn) h = (bn - rn) / d + 2
+  else h = (rn - gn) / d + 4
+  return [h / 6, s, l]
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tn = t
+    if (tn < 0) tn += 1
+    if (tn > 1) tn -= 1
+    if (tn < 1 / 6) return p + (q - p) * 6 * tn
+    if (tn < 1 / 2) return q
+    if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn) * 6
+    return p
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
+  const r = Math.round(hue2rgb(p, q, h + 1 / 3) * 255)
+  const g = Math.round(hue2rgb(p, q, h) * 255)
+  const b = Math.round(hue2rgb(p, q, h - 1 / 3) * 255)
+  const toHex = (n: number) => n.toString(16).padStart(2, '0')
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`
+}
+
+async function sampleAccentFromImageUrl(url: string): Promise<string> {
+  if (typeof window === 'undefined' || !url) return DEFAULT_RADAR_ACCENT
+  const cached = accentCache.get(url)
+  if (cached) return cached
+
+  const existing = pendingAccentMap.get(url)
+  if (existing) return existing
+
+  const task = (async () => {
+    const loadImg = (src: string) =>
+      new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.decoding = 'async'
+        img.onload = () => resolve(img)
+        img.onerror = () => reject(new Error('Image load error'))
+        img.src = src
+      })
+
+    try {
+      let img: HTMLImageElement
+      try {
+        img = await loadImg(url)
+      } catch {
+        const proxied = getProxyImageUrl(url, 342)
+        if (!proxied || proxied === url) return DEFAULT_RADAR_ACCENT
+        img = await loadImg(proxied)
+      }
+
+      const size = 24
+      const canvas = document.createElement('canvas')
+      canvas.width = size
+      canvas.height = size
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (!ctx) return DEFAULT_RADAR_ACCENT
+
+      ctx.drawImage(img, 0, 0, size, size)
+      const data = ctx.getImageData(0, 0, size, size).data
+
+      const binCount = 24
+      const binWeight = new Float32Array(binCount)
+      const binHueSum = new Float32Array(binCount)
+      const binSatSum = new Float32Array(binCount)
+
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 180) continue
+        const [h, s, l] = rgbToHsl(data[i], data[i + 1], data[i + 2])
+        if (l < 0.14 || l > 0.88 || s < 0.22) continue
+        if (s < 0.34 && l < 0.35) continue // skip muddy brown/taupe tones
+
+        const bin = Math.min(binCount - 1, Math.floor(h * binCount))
+        const w = s * (1 - Math.abs(l - 0.52) * 0.9)
+        binWeight[bin] += w
+        binHueSum[bin] += h * w
+        binSatSum[bin] += s * w
+      }
+
+      let bestBin = -1
+      let bestScore = 0
+      for (let b = 0; b < binCount; b++) {
+        if (binWeight[b] > bestScore) {
+          bestScore = binWeight[b]
+          bestBin = b
+        }
+      }
+
+      if (bestBin === -1 || bestScore <= 0) {
+        accentCache.set(url, DEFAULT_RADAR_ACCENT)
+        return DEFAULT_RADAR_ACCENT
+      }
+
+      const avgH = binHueSum[bestBin] / binWeight[bestBin]
+      const avgS = binSatSum[bestBin] / binWeight[bestBin]
+      const clampedS = Math.max(0.65, Math.min(0.88, avgS * 1.15))
+      // Slightly lift cool blue/violet lightness so it pops crisply on dark obsidian
+      const minL = avgH > 0.52 && avgH < 0.82 ? 0.66 : 0.62
+      const clampedL = Math.max(minL, Math.min(0.74, minL + 0.06))
+      const hex = hslToHex(avgH, clampedS, clampedL)
+      accentCache.set(url, hex)
+      return hex
+    } catch {
+      accentCache.set(url, DEFAULT_RADAR_ACCENT)
+      return DEFAULT_RADAR_ACCENT
+    } finally {
+      pendingAccentMap.delete(url)
+    }
+  })()
+
+  pendingAccentMap.set(url, task)
+  return task
 }
 
 interface ReleaseRadarCardProps {
@@ -120,9 +263,25 @@ export default function ReleaseRadarCard({
   const [selectedHeroKey, setSelectedHeroKey] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [resolvedMedia, setResolvedMedia] = useState<
-    Record<number, { backdropUrl: string; posterUrl: string }>
+    Record<number, ResolvedMediaEntry>
   >({})
   const fetchedMediaRef = useRef<Set<number>>(new Set())
+  const fetchedLogoRef = useRef<Set<number>>(new Set())
+  const [accentByKey, setAccentByKey] = useState<Record<string, string>>({})
+  const accentByKeyRef = useRef(accentByKey)
+  accentByKeyRef.current = accentByKey
+  const resolvedMediaRef = useRef(resolvedMedia)
+  resolvedMediaRef.current = resolvedMedia
+  const isMountedRef = useRef(true)
+  const [failedLogoUrls, setFailedLogoUrls] = useState<Record<string, true>>({})
+  const [failedNetworkLogos, setFailedNetworkLogos] = useState<Record<string, true>>({})
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   const activeSignature = useMemo(
     () =>
@@ -253,17 +412,35 @@ export default function ReleaseRadarCard({
       if (EXCLUDED_AIRING_STATUS.has(status)) continue
 
       const disc = discoverById.get(tmdbId)
+      const media = resolvedMedia[tmdbId]
       const backdropPathOrUrl =
-        resolvedMedia[tmdbId]?.backdropUrl ||
+        media?.backdropUrl ||
         alert.backdrop_url ||
         alert.backdrop ||
         disc?.backdropUrl ||
         ''
       const posterPathOrUrl =
-        resolvedMedia[tmdbId]?.posterUrl ||
+        media?.posterUrl ||
         alert.poster_url ||
         alert.poster ||
         disc?.posterUrl ||
+        ''
+      const logoUrl =
+        (media && media.logoUrl !== undefined ? media.logoUrl : undefined) ??
+        alert.logo_url ??
+        disc?.logoUrl ??
+        ''
+      const network =
+        (media && media.network !== undefined ? media.network : undefined) ??
+        alert.network ??
+        disc?.network ??
+        ''
+      const networkLogoUrl =
+        (media && media.networkLogoUrl !== undefined
+          ? media.networkLogoUrl
+          : undefined) ??
+        alert.network_logo_url ??
+        disc?.networkLogoUrl ??
         ''
 
       const isPremiere =
@@ -287,6 +464,9 @@ export default function ReleaseRadarCard({
           targetMs,
           backdropPathOrUrl,
           posterPathOrUrl,
+          logoUrl: logoUrl || '',
+          network: network || '',
+          networkLogoUrl: networkLogoUrl || '',
           discoverDrama: disc,
         })
       } else {
@@ -306,6 +486,9 @@ export default function ReleaseRadarCard({
           targetMs,
           backdropPathOrUrl,
           posterPathOrUrl,
+          logoUrl: logoUrl || '',
+          network: network || '',
+          networkLogoUrl: networkLogoUrl || '',
           discoverDrama: disc,
         })
       }
@@ -320,6 +503,7 @@ export default function ReleaseRadarCard({
       const targetMs = parseReleaseTimestamp(d.first_air_date)
       if (!targetMs || targetMs <= currentNow) continue
       const disc = discoverById.get(tmdbId)
+      const media = resolvedMedia[tmdbId]
       seenPrem.add(tmdbId)
       premieresList.push({
         key: `prem-${tmdbId}`,
@@ -328,8 +512,12 @@ export default function ReleaseRadarCard({
         tab: 'premieres',
         dateStr: d.first_air_date,
         targetMs,
-        backdropPathOrUrl: resolvedMedia[tmdbId]?.backdropUrl || disc?.backdropUrl || '',
-        posterPathOrUrl: resolvedMedia[tmdbId]?.posterUrl || d.poster_url || disc?.posterUrl || '',
+        backdropPathOrUrl: media?.backdropUrl || disc?.backdropUrl || '',
+        posterPathOrUrl: media?.posterUrl || d.poster_url || disc?.posterUrl || '',
+        logoUrl: (media?.logoUrl !== undefined ? media.logoUrl : disc?.logoUrl) || '',
+        network: (media?.network !== undefined ? media.network : disc?.network) || '',
+        networkLogoUrl:
+          (media?.networkLogoUrl !== undefined ? media.networkLogoUrl : disc?.networkLogoUrl) || '',
         discoverDrama: disc,
       })
     }
@@ -351,6 +539,7 @@ export default function ReleaseRadarCard({
       if (!d.backdropUrl && !d.posterUrl) continue
       const targetMs = parseReleaseTimestamp(d.firstAirDate)
       if (!targetMs || targetMs <= currentNow) continue
+      const media = resolvedMedia[d.tmdbId]
       seenBackfill.add(d.tmdbId)
       backfillCandidates.push({
         key: `prem-disc-${d.tmdbId}`,
@@ -359,8 +548,12 @@ export default function ReleaseRadarCard({
         tab: 'premieres',
         dateStr: d.firstAirDate,
         targetMs,
-        backdropPathOrUrl: resolvedMedia[d.tmdbId]?.backdropUrl || d.backdropUrl || '',
-        posterPathOrUrl: resolvedMedia[d.tmdbId]?.posterUrl || d.posterUrl || '',
+        backdropPathOrUrl: media?.backdropUrl || d.backdropUrl || '',
+        posterPathOrUrl: media?.posterUrl || d.posterUrl || '',
+        logoUrl: (media?.logoUrl !== undefined ? media.logoUrl : d.logoUrl) || '',
+        network: (media?.network !== undefined ? media.network : d.network) || '',
+        networkLogoUrl:
+          (media?.networkLogoUrl !== undefined ? media.networkLogoUrl : d.networkLogoUrl) || '',
         discoverDrama: d,
       })
     }
@@ -412,34 +605,100 @@ export default function ReleaseRadarCard({
     return found || railItems[0]
   }, [railItems, otherPool, selectedHeroKey])
 
-  // Fetch missing w1280 backdrop / w342 poster for visible hero & rail cards, and preload hero backdrops
+  // Resolve missing backdrops, official TMDB logos, networks, and sample artwork accents
   useEffect(() => {
     const targets = activeHero ? [activeHero, ...railItems] : railItems
+
+    const ensureLogoOnly = (tmdbId: number) => {
+      if (!tmdbId || fetchedLogoRef.current.has(tmdbId)) return
+      fetchedLogoRef.current.add(tmdbId)
+      fetch(`/api/drama/${tmdbId}/logo`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!isMountedRef.current) return
+          const fetchedLogo = typeof data?.logoUrl === 'string' ? data.logoUrl : ''
+          setResolvedMedia((prev) => ({
+            ...prev,
+            [tmdbId]: {
+              ...prev[tmdbId],
+              logoUrl: fetchedLogo || null,
+            },
+          }))
+        })
+        .catch(() => {
+          if (!isMountedRef.current) return
+          setResolvedMedia((prev) => ({
+            ...prev,
+            [tmdbId]: {
+              ...prev[tmdbId],
+              logoUrl: null,
+            },
+          }))
+        })
+    }
+
     for (const item of targets) {
-      if (item.backdropPathOrUrl && typeof window !== 'undefined') {
-        const w1280 = resolveImageUrl(item.backdropPathOrUrl, 'w1280')
-        if (w1280) {
-          const pre = new Image()
-          pre.src = w1280
+      if (typeof window !== 'undefined') {
+        if (item.backdropPathOrUrl) {
+          const w1280 = resolveImageUrl(item.backdropPathOrUrl, 'w1280')
+          if (w1280) {
+            const pre = new Image()
+            pre.src = w1280
+          }
+        }
+        if (item.logoUrl) {
+          const preLogo = new Image()
+          preLogo.src = item.logoUrl
+        }
+        const sampleSrc = resolveImageUrl(
+          item.backdropPathOrUrl || item.posterPathOrUrl,
+          'w342'
+        )
+        if (sampleSrc && !accentByKeyRef.current[item.key]) {
+          sampleAccentFromImageUrl(sampleSrc).then((hex) => {
+            if (!isMountedRef.current) return
+            setAccentByKey((prev) => (prev[item.key] === hex ? prev : { ...prev, [item.key]: hex }))
+          })
         }
       }
-      if (!item.tmdbId || (item.backdropPathOrUrl && item.posterPathOrUrl)) continue
-      if (fetchedMediaRef.current.has(item.tmdbId)) continue
 
-      fetchedMediaRef.current.add(item.tmdbId)
-      fetchDramaDetailCached(item.tmdbId)
-        .then((detail) => {
-          if (!detail) return
-          const backdropUrl = detail.backdropUrl || detail.posterUrl || ''
-          const posterUrl = detail.posterUrl || ''
-          if (backdropUrl || posterUrl) {
-            setResolvedMedia((prev) => ({
-              ...prev,
-              [item.tmdbId]: { backdropUrl, posterUrl },
-            }))
-          }
-        })
-        .catch(() => {})
+      if (!item.tmdbId) continue
+
+      const existing = resolvedMediaRef.current[item.tmdbId]
+      const needsDetail =
+        (!item.backdropPathOrUrl ||
+          !item.posterPathOrUrl ||
+          (!item.network && existing?.network === undefined)) &&
+        !fetchedMediaRef.current.has(item.tmdbId)
+
+      if (needsDetail) {
+        fetchedMediaRef.current.add(item.tmdbId)
+        fetchDramaDetailCached(item.tmdbId)
+          .then((detail) => {
+            if (!isMountedRef.current) return
+            if (detail) {
+              setResolvedMedia((prev) => ({
+                ...prev,
+                [item.tmdbId]: {
+                  ...prev[item.tmdbId],
+                  backdropUrl: detail.backdropUrl || detail.posterUrl || prev[item.tmdbId]?.backdropUrl,
+                  posterUrl: detail.posterUrl || prev[item.tmdbId]?.posterUrl,
+                  logoUrl: detail.logoUrl || prev[item.tmdbId]?.logoUrl || undefined,
+                  network: detail.network ?? null,
+                  networkLogoUrl: detail.networkLogoUrl ?? null,
+                },
+              }))
+            }
+            if (!detail?.logoUrl) {
+              ensureLogoOnly(item.tmdbId)
+            }
+          })
+          .catch(() => {
+            if (isMountedRef.current && !item.logoUrl) ensureLogoOnly(item.tmdbId)
+          })
+      } else if (!item.logoUrl && existing?.logoUrl === undefined) {
+        ensureLogoOnly(item.tmdbId)
+      }
     }
   }, [activeHero, railItems])
 
@@ -461,6 +720,9 @@ export default function ReleaseRadarCard({
           title: item.title,
           posterUrl: resolveImageUrl(item.posterPathOrUrl, 'w500'),
           backdropUrl: resolveImageUrl(item.backdropPathOrUrl, 'w1280'),
+          logoUrl: item.logoUrl || undefined,
+          network: item.network || undefined,
+          networkLogoUrl: item.networkLogoUrl || undefined,
         } as Drama)
     )
   }
@@ -490,9 +752,9 @@ export default function ReleaseRadarCard({
             ))}
           </div>
         </div>
-        <div className="grid grid-cols-4 gap-2.5">
+        <div className="flex items-center gap-2.5 w-full">
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-[58px] rounded-xl bg-white/[0.05] animate-pulse" />
+            <div key={i} className="h-[58px] flex-1 rounded-xl bg-white/[0.05] animate-pulse" />
           ))}
         </div>
       </div>
@@ -511,13 +773,17 @@ export default function ReleaseRadarCard({
   const heroBgSrc = w1280Backdrop || heroPosterFallback
   const heroUnits = splitHeroCountdown(activeHero.targetMs, nowMs)
   const shortDateLabel = formatShortDate(activeHero.dateStr).toUpperCase()
-  const eyebrowText =
-    activeHero.tab === 'episodes'
-      ? `EPISODE ${activeHero.episodeNumber || 1} · ${shortDateLabel}`
-      : `SERIES PREMIERE · ${shortDateLabel}`
+  const activeAccent = accentByKey[activeHero.key] || DEFAULT_RADAR_ACCENT
+  const showOfficialLogo = Boolean(activeHero.logoUrl && !failedLogoUrls[activeHero.logoUrl])
+  const showNetworkLogo = Boolean(
+    activeHero.networkLogoUrl && !failedNetworkLogos[activeHero.networkLogoUrl]
+  )
 
   return (
-    <div className="group/stage relative overflow-hidden rounded-[28px] bg-[#0c0c0f] h-[460px] w-full flex flex-col shadow-2xl select-none touch-manipulation">
+    <div
+      style={{ '--radar-accent': activeAccent } as React.CSSProperties}
+      className="group/stage relative overflow-hidden rounded-[28px] bg-[#0c0c0f] h-[460px] w-full flex flex-col shadow-2xl select-none touch-manipulation"
+    >
       {/* FULL-BLEED 460px ARTWORK WITH SMOOTH CROSSFADE */}
       <AnimatePresence mode="sync" initial={false}>
         {heroBgSrc && (
@@ -556,6 +822,13 @@ export default function ReleaseRadarCard({
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/20 z-[1]" />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/65 via-black/20 to-transparent z-[1]" />
 
+      {/* Whisper-subtle artwork-adaptive ambient edge wash tucked behind lower-left countdown */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-24 -left-14 w-[360px] h-[250px] rounded-full blur-[75px] opacity-[0.18] transition-colors duration-700 z-[1]"
+        style={{ backgroundColor: 'var(--radar-accent)' }}
+      />
+
       {/* Full-bleed clickable backdrop canvas opening active drama details */}
       <div
         role="button"
@@ -575,28 +848,48 @@ export default function ReleaseRadarCard({
 
       {/* TOP SWITCHER & GHOST DETAILS TRIGGER */}
       <div className="px-6 pt-5 relative z-10 flex items-center justify-between gap-2 pointer-events-none">
-        <div className="pointer-events-auto inline-flex items-center gap-1 p-1 rounded-full bg-black/35 backdrop-blur-xl ring-1 ring-white/[0.1]">
+        <div className="pointer-events-auto inline-flex items-center gap-1 p-1 rounded-full bg-black/40 backdrop-blur-xl ring-1 ring-white/[0.12]">
           <button
             type="button"
             onClick={() => handleSelectTab('episodes')}
-            className={`px-3.5 py-1.5 rounded-full text-xs cursor-pointer transition-[background-color,color,transform] duration-200 active:scale-[0.97] ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs cursor-pointer transition-[background-color,color,transform,box-shadow] duration-200 active:scale-[0.97] ${
               activeTab === 'episodes'
-                ? 'bg-white text-black font-semibold shadow-sm'
-                : 'text-white/75 hover:text-white font-medium'
+                ? 'bg-white/[0.16] text-white font-semibold ring-1 ring-white/25 backdrop-blur-xl shadow-sm'
+                : 'text-white/70 hover:text-white font-medium'
             }`}
           >
-            Next Episodes <span className="ml-1 tabular-nums opacity-65">{nextEpisodes.length}</span>
+            {activeTab === 'episodes' && (
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-500"
+                style={{
+                  backgroundColor: 'var(--radar-accent)',
+                  boxShadow: '0 0 8px var(--radar-accent)',
+                }}
+              />
+            )}
+            <span>Next Episodes</span>
+            <span className="tabular-nums opacity-60">{nextEpisodes.length}</span>
           </button>
           <button
             type="button"
             onClick={() => handleSelectTab('premieres')}
-            className={`px-3.5 py-1.5 rounded-full text-xs cursor-pointer transition-[background-color,color,transform] duration-200 active:scale-[0.97] ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs cursor-pointer transition-[background-color,color,transform,box-shadow] duration-200 active:scale-[0.97] ${
               activeTab === 'premieres'
-                ? 'bg-white text-black font-semibold shadow-sm'
-                : 'text-white/75 hover:text-white font-medium'
+                ? 'bg-white/[0.16] text-white font-semibold ring-1 ring-white/25 backdrop-blur-xl shadow-sm'
+                : 'text-white/70 hover:text-white font-medium'
             }`}
           >
-            Premieres <span className="ml-1 tabular-nums opacity-65">{premieres.length}</span>
+            {activeTab === 'premieres' && (
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-500"
+                style={{
+                  backgroundColor: 'var(--radar-accent)',
+                  boxShadow: '0 0 8px var(--radar-accent)',
+                }}
+              />
+            )}
+            <span>Premieres</span>
+            <span className="tabular-nums opacity-60">{premieres.length}</span>
           </button>
         </div>
 
@@ -609,22 +902,91 @@ export default function ReleaseRadarCard({
         </button>
       </div>
 
-      {/* CENTER-BOTTOM CINEMATIC TITLE & FROSTED GLASS COUNTDOWN */}
+      {/* CENTER-BOTTOM OFFICIAL LOGO / TITLE & FROSTED GLASS COUNTDOWN */}
       <div className="mt-auto px-6 pb-4 relative z-10 pointer-events-none">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75">
-          {eyebrowText}
+        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/80 flex-wrap">
+          <span
+            className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse transition-colors duration-500"
+            style={{
+              backgroundColor: 'var(--radar-accent)',
+              boxShadow: '0 0 8px var(--radar-accent)',
+            }}
+          />
+          <span>
+            {activeHero.tab === 'episodes'
+              ? `EPISODE ${activeHero.episodeNumber || 1}`
+              : 'SERIES PREMIERE'}
+          </span>
+          <span
+            className="opacity-85 transition-colors duration-500"
+            style={{ color: 'var(--radar-accent)' }}
+          >
+            ·
+          </span>
+          <span>{shortDateLabel}</span>
+          {activeHero.network && (
+            <>
+              <span
+                className="opacity-85 transition-colors duration-500"
+                style={{ color: 'var(--radar-accent)' }}
+              >
+                ·
+              </span>
+              {showNetworkLogo ? (
+                <img
+                  src={activeHero.networkLogoUrl}
+                  alt={activeHero.network}
+                  loading="eager"
+                  decoding="async"
+                  onError={() =>
+                    setFailedNetworkLogos((prev) => ({
+                      ...prev,
+                      [activeHero.networkLogoUrl]: true,
+                    }))
+                  }
+                  className="h-3 w-auto max-w-[72px] object-contain brightness-0 invert opacity-90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
+                />
+              ) : (
+                <span className="text-white/85 tracking-[0.12em]">{activeHero.network}</span>
+              )}
+            </>
+          )}
         </div>
 
-        <h2 className="text-3xl font-bold tracking-tight text-white leading-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)] truncate mt-1">
-          {activeHero.title}
-        </h2>
+        <div className="mt-2 min-h-[40px] flex items-center">
+          {showOfficialLogo ? (
+            <img
+              key={activeHero.logoUrl}
+              src={activeHero.logoUrl}
+              alt={activeHero.title}
+              loading="eager"
+              decoding="async"
+              onError={() =>
+                setFailedLogoUrls((prev) => ({
+                  ...prev,
+                  [activeHero.logoUrl]: true,
+                }))
+              }
+              className="max-h-[56px] max-w-[260px] w-auto object-contain object-left drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]"
+            />
+          ) : (
+            <h2 className="text-3xl font-bold tracking-tight text-white leading-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)] truncate">
+              {activeHero.title}
+            </h2>
+          )}
+        </div>
 
         <div className="mt-3.5 inline-flex items-center gap-2 tabular-nums">
           {heroUnits.map((unit) => (
             <div
               key={unit.label}
-              className="min-w-[58px] px-2.5 py-2 rounded-xl bg-black/40 backdrop-blur-xl ring-1 ring-white/[0.14] text-center shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+              className="relative overflow-hidden min-w-[58px] px-2.5 py-2 rounded-xl bg-black/40 backdrop-blur-xl ring-1 ring-white/[0.14] text-center shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
             >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-1.5 top-0 h-px opacity-30 transition-colors duration-500"
+                style={{ backgroundColor: 'var(--radar-accent)' }}
+              />
               <div className="text-[22px] font-bold tabular-nums leading-none text-white">
                 {unit.value}
               </div>
@@ -636,10 +998,10 @@ export default function ReleaseRadarCard({
         </div>
       </div>
 
-      {/* BOTTOM FLOATING POSTER SWITCHER RAIL */}
+      {/* BALANCED BOTTOM FLOATING POSTER SWITCHER RAIL */}
       {railItems.length > 0 && (
         <div className="px-6 pb-5 pt-2 relative z-10">
-          <div className={railItems.length === 1 ? 'flex gap-2.5' : 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'}>
+          <div className="flex items-center gap-2.5 w-full">
             {railItems.map((item) => {
               const isActive = item.key === activeHero.key
               const w780Rail = item.backdropPathOrUrl
@@ -657,11 +1019,19 @@ export default function ReleaseRadarCard({
                   onClick={() => handleRailClick(item)}
                   onMouseEnter={() => schedulePrefetchDrama(item.tmdbId)}
                   onMouseLeave={() => cancelPrefetchDrama(item.tmdbId)}
+                  style={
+                    isActive
+                      ? {
+                          boxShadow:
+                            '0 0 0 2px var(--radar-accent), 0 10px 24px rgba(0, 0, 0, 0.45)',
+                        }
+                      : undefined
+                  }
                   className={`relative h-[58px] rounded-xl overflow-hidden cursor-pointer text-left bg-[#121218] transition-[transform,opacity,box-shadow] duration-200 ease-out active:scale-[0.98] ${
-                    railItems.length === 1 ? 'w-44' : 'w-full'
+                    railItems.length === 1 ? 'w-48 max-w-[210px]' : 'flex-1 min-w-0'
                   } ${
                     isActive
-                      ? 'ring-2 ring-white/90 scale-[1.02] opacity-100 shadow-lg'
+                      ? 'scale-[1.02] opacity-100'
                       : 'ring-1 ring-white/15 opacity-65 hover:opacity-100'
                   }`}
                 >

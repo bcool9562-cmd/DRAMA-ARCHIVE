@@ -180,6 +180,7 @@ export interface TmdbDramaDetail {
   images?: {
     posters: TmdbImage[]
     backdrops: TmdbImage[]
+    logos?: TmdbImage[]
   }
   credits?: {
     cast: TmdbCastMember[]
@@ -241,6 +242,8 @@ export interface Drama {
   nextEpisodeNumber: number | null
   runtime: number | null
   network: string
+  networkLogoUrl?: string
+  logoUrl?: string
   genres: string[]
   tags: string[]
   images?: TmdbImage[]

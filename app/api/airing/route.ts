@@ -84,7 +84,7 @@ async function resolveOngoingEpisodeAlert(drama: any, detail: any, todayStr: str
       nextDate = detail.nextEpisodeDate
       nextEpNum = (detail as any).nextEpisodeNumber || nextEpNum
     } else if (detail.airingStatus === 'ongoing' && tmdbId) {
-      const season = await getDramaSeasonFast(tmdbId, 1, { revalidate: 1800, timeoutMs: 4000 })
+      const season = await getDramaSeasonFast(tmdbId, 1, { revalidate: 1800, timeoutMs: 7000 })
       if (season && season.episodes && season.episodes.length > 0) {
         const upcoming = season.episodes.find(
           (e: TmdbSeasonEpisode) => e.air_date && e.air_date >= todayStr
@@ -136,6 +136,9 @@ async function resolveOngoingEpisodeAlert(drama: any, detail: any, todayStr: str
       alert_type: 'episode',
       poster_url: drama.poster_url || drama.poster || fetchedPosterUrl || null,
       backdrop_url: drama.backdrop_url || drama.backdrop || fetchedBackdropUrl || null,
+      logo_url: detail?.logoUrl || drama.logo_url || null,
+      network: detail?.network || drama.network || null,
+      network_logo_url: detail?.networkLogoUrl || drama.network_logo_url || null,
       next_episode_date: nextDate,
       next_episode_number: nextEpNum,
     }
@@ -165,7 +168,7 @@ async function computeAiringAlerts(rawDramas: any[], includeWatchlistAiring = fa
       let detail: any = null
       if (tmdbId) {
         try {
-          detail = await getDramaDetailFast(tmdbId, { revalidate: 1800, timeoutMs: 4000 })
+          detail = await getDramaDetailFast(tmdbId, { revalidate: 1800, timeoutMs: 7000 })
         } catch (err) {
           console.error(`[airing] TMDB fetch error for drama ${tmdbId}:`, err)
         }
@@ -192,7 +195,7 @@ async function computeAiringAlerts(rawDramas: any[], includeWatchlistAiring = fa
       let detail: any = null
       if (tmdbIdNum && (!airDate || airDate < todayStr || !fetchedBackdrop || includeWatchlistAiring)) {
         try {
-          detail = await getDramaDetailFast(tmdbIdNum, { revalidate: 1800, timeoutMs: 4000 })
+          detail = await getDramaDetailFast(tmdbIdNum, { revalidate: 1800, timeoutMs: 7000 })
           if (detail) {
             if ((detail as any).firstAirDate && (!airDate || airDate < todayStr || (detail as any).firstAirDate > todayStr)) {
               airDate = (detail as any).firstAirDate
@@ -222,6 +225,9 @@ async function computeAiringAlerts(rawDramas: any[], includeWatchlistAiring = fa
           alert_type: 'premiere',
           poster_url: fetchedPoster,
           backdrop_url: fetchedBackdrop,
+          logo_url: detail?.logoUrl || drama.logo_url || null,
+          network: detail?.network || drama.network || null,
+          network_logo_url: detail?.networkLogoUrl || drama.network_logo_url || null,
           first_air_date: airDate,
         }
       }

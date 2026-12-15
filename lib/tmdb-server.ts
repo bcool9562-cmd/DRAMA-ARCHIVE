@@ -17,6 +17,12 @@ interface RawTmdbKeyword {
   name: string
 }
 
+interface RawTmdbNetwork {
+  id: number
+  name: string
+  logo_path?: string | null
+}
+
 interface RawTmdbDetail {
   id: number
   name?: string
@@ -37,7 +43,7 @@ interface RawTmdbDetail {
   overview?: string
   status?: string
   in_production?: boolean
-  networks?: Array<{ id: number; name: string }>
+  networks?: RawTmdbNetwork[]
   genres?: RawTmdbGenre[]
   keywords?: {
     results?: RawTmdbKeyword[]
@@ -50,6 +56,7 @@ interface RawTmdbDetail {
   images?: {
     backdrops?: TmdbImage[]
     posters?: TmdbImage[]
+    logos?: TmdbImage[]
   }
   next_episode_to_air?: {
     air_date?: string
@@ -138,6 +145,43 @@ function resolveAiringStatus(d: RawTmdbDetail): Drama['airingStatus'] {
   return 'completed'
 }
 
+function logoLanguageRank(lang: string | null | undefined): number {
+  if (lang === 'en') return 3
+  if (lang === 'ko' || lang === 'zh' || lang === 'ja') return 2
+  if (lang === null || lang === undefined || lang === '') return 1
+  return 0
+}
+
+/**
+ * Pick the best transparent title logo from TMDB `logos` (prefer `en` PNGs, highest vote_average & width, fallback to ko/zh/ja/null).
+ */
+export function pickBestTitleLogo(logos?: TmdbImage[]): string {
+  if (!Array.isArray(logos) || logos.length === 0) return ''
+  const valid = logos.filter((l) => Boolean(l?.file_path))
+  if (valid.length === 0) return ''
+
+  const sorted = [...valid].sort((a, b) => {
+    const langDiff = logoLanguageRank(b.iso_639_1) - logoLanguageRank(a.iso_639_1)
+    if (langDiff !== 0) return langDiff
+
+    const aPng = a.file_path.toLowerCase().endsWith('.svg') ? 0 : 1
+    const bPng = b.file_path.toLowerCase().endsWith('.svg') ? 0 : 1
+    if (bPng !== aPng) return bPng - aPng
+
+    const voteDiff = (b.vote_average || 0) - (a.vote_average || 0)
+    if (voteDiff !== 0) return voteDiff
+
+    return (b.width || 0) - (a.width || 0)
+  })
+
+  const best = sorted[0]
+  if (!best?.file_path) return ''
+  if (best.file_path.toLowerCase().endsWith('.svg')) {
+    return `https://image.tmdb.org/t/p/original${best.file_path}`
+  }
+  return `https://image.tmdb.org/t/p/w500${best.file_path}`
+}
+
 function mapDetailToDrama(d: RawTmdbDetail): Drama & { status?: string } {
   const title = d.name || d.title || ''
   const orig = d.original_name || d.original_title || ''
@@ -175,6 +219,10 @@ function mapDetailToDrama(d: RawTmdbDetail): Drama & { status?: string } {
     nextEpisodeNumber: d.next_episode_to_air?.episode_number || null,
     runtime: d.episode_run_time?.[0] ?? d.runtime ?? null,
     network: d.networks?.[0]?.name || '',
+    networkLogoUrl: d.networks?.[0]?.logo_path
+      ? `https://image.tmdb.org/t/p/w185${d.networks[0].logo_path}`
+      : '',
+    logoUrl: pickBestTitleLogo(d.images?.logos),
     genres: (d.genres || []).map((g) => g.name),
     tags: keywordsList.map((k) => k.name),
     cast: (d.credits?.cast || []).slice(0, 20),
@@ -205,6 +253,36 @@ export async function getDramaDetailFast(
   }
   if (!raw) return null
   return mapDetailToDrama(raw)
+}
+
+/**
+ * Fetch official title logo from TMDB `/tv/{id}/images` with 24h Edge revalidation.
+ */
+export async function getDramaLogoFast(
+  tmdbId: number,
+  options: { revalidate?: number; timeoutMs?: number } = {}
+): Promise<string> {
+  const revalidate = options.revalidate ?? 86400
+  const timeoutMs = options.timeoutMs ?? 4000
+  const params = {
+    include_image_language: 'en,ko,zh,ja,null',
+  }
+  const tvImages = await fetchTmdbDirect<{ logos?: TmdbImage[] }>(
+    `/tv/${tmdbId}/images`,
+    params,
+    revalidate,
+    timeoutMs
+  )
+  const logo = pickBestTitleLogo(tvImages?.logos)
+  if (logo) return logo
+
+  const movieImages = await fetchTmdbDirect<{ logos?: TmdbImage[] }>(
+    `/movie/${tmdbId}/images`,
+    params,
+    revalidate,
+    timeoutMs
+  )
+  return pickBestTitleLogo(movieImages?.logos)
 }
 
 /**

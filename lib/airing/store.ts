@@ -5,6 +5,9 @@ export type AiringAlertRecord = UserDrama & {
   backdrop_url?: string | null
   poster?: string | null
   backdrop?: string | null
+  logo_url?: string | null
+  network?: string | null
+  network_logo_url?: string | null
 }
 
 interface AiringStoreEntry {
