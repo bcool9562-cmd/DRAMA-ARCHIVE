@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { Drama } from '@/lib/tmdb'
 import type { UserDrama } from '@/lib/supabase/archive'
 import { getProxyImageUrl, resolveImageUrl } from '@/lib/image-utils'
@@ -101,9 +101,8 @@ function formatCompactCountdown(targetMs: number, nowMs: number): string {
   const days = Math.floor(diffSec / 86400)
   const hours = Math.floor((diffSec % 86400) / 3600)
   const minutes = Math.floor((diffSec % 3600) / 60)
-  if (days >= 10) return `${days}d`
-  if (days >= 1) return `${days}d ${hours}h`
-  if (hours >= 1) return `${hours}h ${minutes}m`
+  if (days >= 1) return `${days}d`
+  if (hours >= 1) return `${hours}h`
   return `${Math.max(1, minutes)}m`
 }
 
@@ -113,6 +112,7 @@ export default function ReleaseRadarCard({
   onOpenDrama,
 }: ReleaseRadarCardProps) {
   const initialStore = getCachedAiringAlertsSync(userDramas)
+  const reduceMotion = useReducedMotion()
   const [airingAlerts, setAiringAlerts] = useState<AiringAlertRecord[]>(initialStore.alerts)
   const [alertsLoaded, setAlertsLoaded] = useState(initialStore.hasCache)
   const [activeTab, setActiveTab] = useState<'episodes' | 'premieres'>('episodes')
@@ -393,39 +393,36 @@ export default function ReleaseRadarCard({
   const activePool = activeTab === 'episodes' ? nextEpisodes : premieres
   const otherPool = activeTab === 'episodes' ? premieres : nextEpisodes
 
-  const activeHero = useMemo(() => {
-    if (activePool.length === 0) return otherPool[0] || null
-    const found = selectedHeroKey ? activePool.find((i) => i.key === selectedHeroKey) : null
-    return found || activePool[0]
-  }, [activePool, otherPool, selectedHeroKey])
-
-  // Up to 3 queue rows from remaining items in active tab, smoothly supplemented by soonest other-tab items
-  const queueRows = useMemo(() => {
-    const rows: (RadarItem & { isCrossTab: boolean })[] = []
+  const railItems = useMemo(() => {
+    const source = activePool.length > 0 ? activePool : otherPool
+    const items: RadarItem[] = []
     const usedIds = new Set<number>()
-    if (activeHero) usedIds.add(activeHero.tmdbId)
-
-    for (const item of activePool) {
-      if (rows.length >= 3) break
-      if (item.key === activeHero?.key || usedIds.has(item.tmdbId)) continue
-      usedIds.add(item.tmdbId)
-      rows.push({ ...item, isCrossTab: false })
-    }
-
-    for (const item of otherPool) {
-      if (rows.length >= 3) break
+    for (const item of source) {
+      if (items.length >= 4) break
       if (usedIds.has(item.tmdbId)) continue
       usedIds.add(item.tmdbId)
-      rows.push({ ...item, isCrossTab: true })
+      items.push(item)
     }
+    return items
+  }, [activePool, otherPool])
 
-    return rows
-  }, [activePool, otherPool, activeHero])
+  const activeHero = useMemo(() => {
+    if (railItems.length === 0) return otherPool[0] || null
+    const found = selectedHeroKey ? railItems.find((i) => i.key === selectedHeroKey) : null
+    return found || railItems[0]
+  }, [railItems, otherPool, selectedHeroKey])
 
-  // Fetch missing w1280 backdrop / w185 poster for hero and visible queue rows
+  // Fetch missing w1280 backdrop / w342 poster for visible hero & rail cards, and preload hero backdrops
   useEffect(() => {
-    const targets = activeHero ? [activeHero, ...queueRows] : queueRows
+    const targets = activeHero ? [activeHero, ...railItems] : railItems
     for (const item of targets) {
+      if (item.backdropPathOrUrl && typeof window !== 'undefined') {
+        const w1280 = resolveImageUrl(item.backdropPathOrUrl, 'w1280')
+        if (w1280) {
+          const pre = new Image()
+          pre.src = w1280
+        }
+      }
       if (!item.tmdbId || (item.backdropPathOrUrl && item.posterPathOrUrl)) continue
       if (fetchedMediaRef.current.has(item.tmdbId)) continue
 
@@ -444,7 +441,7 @@ export default function ReleaseRadarCard({
         })
         .catch(() => {})
     }
-  }, [activeHero, queueRows])
+  }, [activeHero, railItems])
 
   function handleSelectTab(tab: 'episodes' | 'premieres') {
     haptic.light()
@@ -468,27 +465,35 @@ export default function ReleaseRadarCard({
     )
   }
 
-  function handleQueueClick(row: RadarItem & { isCrossTab: boolean }) {
+  function handleRailClick(item: RadarItem) {
     haptic.light()
-    if (activeHero && row.key === activeHero.key) {
-      handleOpenHeroDrama(row)
+    if (activeHero && item.key === activeHero.key) {
+      handleOpenHeroDrama(item)
       return
     }
-    if (row.tab !== activeTab) {
+    if (item.tab !== activeTab) {
       userPickedTabRef.current = true
-      setActiveTab(row.tab)
+      setActiveTab(item.tab)
     }
-    setSelectedHeroKey(row.key)
+    setSelectedHeroKey(item.key)
   }
 
   if (!activeHero) {
     return (
-      <div className="relative overflow-hidden rounded-[28px] bg-[#0c0c0f] border border-white/[0.06] h-[460px] w-full flex flex-col p-5 shadow-2xl">
-        <div className="h-[235px] w-full rounded-2xl bg-white/[0.04] animate-pulse" />
-        <div className="mt-4 space-y-2.5 flex-1">
-          <div className="h-12 rounded-2xl bg-white/[0.03] animate-pulse" />
-          <div className="h-12 rounded-2xl bg-white/[0.03] animate-pulse" />
-          <div className="h-12 rounded-2xl bg-white/[0.03] animate-pulse" />
+      <div className="relative overflow-hidden rounded-[28px] bg-[#0c0c0f] ring-1 ring-inset ring-white/[0.12] h-[460px] w-full flex flex-col justify-end p-6 shadow-2xl">
+        <div className="space-y-3 mb-5">
+          <div className="h-3 w-28 rounded bg-white/[0.06] animate-pulse" />
+          <div className="h-8 w-64 rounded-lg bg-white/[0.08] animate-pulse" />
+          <div className="flex gap-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="w-[58px] h-[52px] rounded-xl bg-white/[0.06] animate-pulse" />
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-4 gap-2.5">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-[58px] rounded-xl bg-white/[0.05] animate-pulse" />
+          ))}
         </div>
       </div>
     )
@@ -512,15 +517,20 @@ export default function ReleaseRadarCard({
       : `SERIES PREMIERE · ${shortDateLabel}`
 
   return (
-    <div className="relative overflow-hidden rounded-[28px] bg-[#0c0c0f] border border-white/[0.06] h-[460px] w-full flex flex-col shadow-2xl select-none touch-manipulation">
-      {/* TOP HALF (~255px): FULL-BLEED CINEMATIC COUNTDOWN HERO */}
-      <div className="relative h-[255px] shrink-0 w-full flex flex-col overflow-hidden">
+    <div className="group/stage relative overflow-hidden rounded-[28px] bg-[#0c0c0f] h-[460px] w-full flex flex-col shadow-2xl select-none touch-manipulation">
+      {/* FULL-BLEED 460px ARTWORK WITH SMOOTH CROSSFADE */}
+      <AnimatePresence mode="sync" initial={false}>
         {heroBgSrc && (
-          <img
+          <motion.img
+            key={activeHero.key}
             src={heroBgSrc}
             alt={activeHero.title}
             loading="eager"
             decoding="async"
+            initial={reduceMotion ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 1.04 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.5, ease: [0.22, 1, 0.36, 1] }}
             onError={(e) => {
               const img = e.currentTarget
               const cur = img.currentSrc || img.src
@@ -537,163 +547,164 @@ export default function ReleaseRadarCard({
                 img.src = heroPosterFallback
               }
             }}
-            className="absolute inset-0 w-full h-full object-cover object-[50%_20%] transition-transform duration-700 ease-out"
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_20%]"
           />
         )}
+      </AnimatePresence>
 
-        {/* Seamless bottom melt into #0c0c0f + directional scrims for crisp contrast on bright backdrops */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0c0c0f] via-[#0c0c0f]/45 to-transparent" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/75 via-black/30 to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 to-transparent" />
+      {/* Cinematic readability scrims keeping upper artwork vivid */}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/20 z-[1]" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/65 via-black/20 to-transparent z-[1]" />
 
-        {/* Top Control Bar — Clean borderless editorial text tabs */}
-        <div className="px-6 pt-4 flex items-center justify-between gap-2 relative z-10">
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => handleSelectTab('episodes')}
-              className={`relative pb-1.5 inline-flex items-baseline text-xs transition-colors duration-200 cursor-pointer after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[1.5px] after:transition-opacity after:duration-200 ${
-                activeTab === 'episodes'
-                  ? 'text-white font-semibold after:bg-white after:opacity-100'
-                  : 'text-white/55 hover:text-white/85 font-medium after:bg-white after:opacity-0'
-              }`}
-            >
-              <span>Next Episodes</span>
-              <span className="text-[11px] text-white/40 ml-1 tabular-nums">{nextEpisodes.length}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectTab('premieres')}
-              className={`relative pb-1.5 inline-flex items-baseline text-xs transition-colors duration-200 cursor-pointer after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[1.5px] after:transition-opacity after:duration-200 ${
-                activeTab === 'premieres'
-                  ? 'text-white font-semibold after:bg-white after:opacity-100'
-                  : 'text-white/55 hover:text-white/85 font-medium after:bg-white after:opacity-0'
-              }`}
-            >
-              <span>Premieres</span>
-              <span className="text-[11px] text-white/40 ml-1 tabular-nums">{premieres.length}</span>
-            </button>
-          </div>
+      {/* Full-bleed clickable backdrop canvas opening active drama details */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label={`Open ${activeHero.title} details`}
+        onClick={() => handleOpenHeroDrama(activeHero)}
+        onMouseEnter={() => schedulePrefetchDrama(activeHero.tmdbId)}
+        onMouseLeave={() => cancelPrefetchDrama(activeHero.tmdbId)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            handleOpenHeroDrama(activeHero)
+          }
+        }}
+        className="absolute inset-0 z-[2] cursor-pointer"
+      />
+
+      {/* TOP SWITCHER & GHOST DETAILS TRIGGER */}
+      <div className="px-6 pt-5 relative z-10 flex items-center justify-between gap-2 pointer-events-none">
+        <div className="pointer-events-auto inline-flex items-center gap-1 p-1 rounded-full bg-black/35 backdrop-blur-xl ring-1 ring-white/[0.1]">
+          <button
+            type="button"
+            onClick={() => handleSelectTab('episodes')}
+            className={`px-3.5 py-1.5 rounded-full text-xs cursor-pointer transition-[background-color,color,transform] duration-200 active:scale-[0.97] ${
+              activeTab === 'episodes'
+                ? 'bg-white text-black font-semibold shadow-sm'
+                : 'text-white/75 hover:text-white font-medium'
+            }`}
+          >
+            Next Episodes <span className="ml-1 tabular-nums opacity-65">{nextEpisodes.length}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectTab('premieres')}
+            className={`px-3.5 py-1.5 rounded-full text-xs cursor-pointer transition-[background-color,color,transform] duration-200 active:scale-[0.97] ${
+              activeTab === 'premieres'
+                ? 'bg-white text-black font-semibold shadow-sm'
+                : 'text-white/75 hover:text-white font-medium'
+            }`}
+          >
+            Premieres <span className="ml-1 tabular-nums opacity-65">{premieres.length}</span>
+          </button>
         </div>
 
-        {/* Bottom-Left Hero Title + Live Ticking Clock */}
-        <div
-          role="button"
-          tabIndex={0}
+        <button
+          type="button"
           onClick={() => handleOpenHeroDrama(activeHero)}
-          onMouseEnter={() => schedulePrefetchDrama(activeHero.tmdbId)}
-          onMouseLeave={() => cancelPrefetchDrama(activeHero.tmdbId)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              handleOpenHeroDrama(activeHero)
-            }
-          }}
-          className="mt-auto px-6 pb-4 relative z-10 cursor-pointer group text-left active:scale-[0.99] transition-transform duration-150"
+          className="pointer-events-auto text-xs font-medium text-white/70 hover:text-white opacity-0 group-hover/stage:opacity-100 transition-opacity duration-200 cursor-pointer px-2 py-1"
         >
-          <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/65">
-            {eyebrowText}
-          </div>
+          Open ↗
+        </button>
+      </div>
 
-          <div className="flex items-center gap-2 mt-0.5 max-w-full">
-            <h2 className="text-2xl font-bold tracking-tight text-white truncate group-hover:text-white/90 transition-colors">
-              {activeHero.title}
-            </h2>
-            <ArrowRight className="w-4 h-4 shrink-0 text-white/60 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" />
-          </div>
+      {/* CENTER-BOTTOM CINEMATIC TITLE & FROSTED GLASS COUNTDOWN */}
+      <div className="mt-auto px-6 pb-4 relative z-10 pointer-events-none">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75">
+          {eyebrowText}
+        </div>
 
-          <div className="mt-3 flex items-baseline gap-3 tabular-nums">
-            {heroUnits.map((unit, idx) => (
-              <React.Fragment key={unit.label}>
-                <div className="flex flex-col">
-                  <span className="text-[26px] font-bold leading-none text-white">
-                    {unit.value}
-                  </span>
-                  <span className="text-[9px] font-semibold tracking-[0.16em] text-white/45 mt-1 leading-none">
-                    {unit.label}
-                  </span>
-                </div>
-                {idx < heroUnits.length - 1 && (
-                  <span className="text-white/30 text-lg leading-none select-none self-start pt-0.5">
-                    :
-                  </span>
-                )}
-              </React.Fragment>
-            ))}
-          </div>
+        <h2 className="text-3xl font-bold tracking-tight text-white leading-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)] truncate mt-1">
+          {activeHero.title}
+        </h2>
+
+        <div className="mt-3.5 inline-flex items-center gap-2 tabular-nums">
+          {heroUnits.map((unit) => (
+            <div
+              key={unit.label}
+              className="min-w-[58px] px-2.5 py-2 rounded-xl bg-black/40 backdrop-blur-xl ring-1 ring-white/[0.14] text-center shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
+            >
+              <div className="text-[22px] font-bold tabular-nums leading-none text-white">
+                {unit.value}
+              </div>
+              <div className="mt-1 text-[8px] font-semibold uppercase tracking-[0.16em] text-white/55 leading-none">
+                {unit.label}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* BOTTOM HALF (~205px): INTERACTIVE UP NEXT QUEUE */}
-      <div className="flex-1 px-4 pb-3 pt-1 flex flex-col overflow-y-auto scrollbar-hide">
-        {queueRows.length > 0 ? (
-          <div className="divide-y divide-white/[0.06]">
-            {queueRows.map((row) => {
-              const thumbSrc = resolveImageUrl(
-                row.posterPathOrUrl || row.backdropPathOrUrl,
-                'w185'
-              )
-              const subtitleLabel =
-                row.tab === 'episodes'
-                  ? `${row.isCrossTab ? 'Ep' : 'Episode'} ${row.episodeNumber || 1} · ${formatShortDate(row.dateStr)}`
-                  : `${row.isCrossTab ? 'Premiere' : 'Series Premiere'} · ${formatShortDate(row.dateStr)}`
+      {/* BOTTOM FLOATING POSTER SWITCHER RAIL */}
+      {railItems.length > 0 && (
+        <div className="px-6 pb-5 pt-2 relative z-10">
+          <div className={railItems.length === 1 ? 'flex gap-2.5' : 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'}>
+            {railItems.map((item) => {
+              const isActive = item.key === activeHero.key
+              const w780Rail = item.backdropPathOrUrl
+                ? resolveImageUrl(item.backdropPathOrUrl, 'w780')
+                : ''
+              const posterRail = item.posterPathOrUrl
+                ? resolveImageUrl(item.posterPathOrUrl, 'w342')
+                : ''
+              const thumbSrc = w780Rail || posterRail
 
               return (
-                <div
-                  key={row.key}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => handleQueueClick(row)}
-                  onMouseEnter={() => schedulePrefetchDrama(row.tmdbId)}
-                  onMouseLeave={() => cancelPrefetchDrama(row.tmdbId)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      handleQueueClick(row)
-                    }
-                  }}
-                  className="flex items-center gap-3 px-2 py-2.5 transition-colors duration-150 cursor-pointer hover:bg-white/[0.03] active:bg-white/[0.05]"
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleRailClick(item)}
+                  onMouseEnter={() => schedulePrefetchDrama(item.tmdbId)}
+                  onMouseLeave={() => cancelPrefetchDrama(item.tmdbId)}
+                  className={`relative h-[58px] rounded-xl overflow-hidden cursor-pointer text-left bg-[#121218] transition-[transform,opacity,box-shadow] duration-200 ease-out active:scale-[0.98] ${
+                    railItems.length === 1 ? 'w-44' : 'w-full'
+                  } ${
+                    isActive
+                      ? 'ring-2 ring-white/90 scale-[1.02] opacity-100 shadow-lg'
+                      : 'ring-1 ring-white/15 opacity-65 hover:opacity-100'
+                  }`}
                 >
-                  <div className="relative w-8 h-11 rounded-md overflow-hidden shrink-0 ring-1 ring-white/10 bg-[#14141e]">
-                    {thumbSrc && (
-                      <img
-                        src={thumbSrc}
-                        alt={row.title}
-                        loading="eager"
-                        decoding="async"
-                        onError={(e) => {
-                          const proxy = getProxyImageUrl(thumbSrc, 185)
-                          if (proxy && e.currentTarget.src !== proxy) {
-                            e.currentTarget.src = proxy
-                          }
-                        }}
-                        className="w-full h-full object-cover"
-                      />
-                    )}
-                  </div>
+                  {thumbSrc && (
+                    <img
+                      src={thumbSrc}
+                      alt={item.title}
+                      loading="eager"
+                      decoding="async"
+                      onError={(e) => {
+                        const img = e.currentTarget
+                        const cur = img.currentSrc || img.src
+                        if (posterRail && cur !== posterRail && !cur.includes('wsrv.nl')) {
+                          img.src = posterRail
+                          return
+                        }
+                        const proxy = getProxyImageUrl(thumbSrc, 342)
+                        if (proxy && cur !== proxy) {
+                          img.src = proxy
+                        }
+                      }}
+                      className="absolute inset-0 w-full h-full object-cover object-[50%_25%]"
+                    />
+                  )}
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/15" />
 
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[13px] font-semibold text-white/90 truncate leading-tight">
-                      {row.title}
+                  <div className="relative z-10 h-full flex flex-col justify-end px-2.5 pb-1.5 min-w-0">
+                    <div className="text-[11px] font-semibold text-white truncate leading-tight">
+                      {item.title}
                     </div>
-                    <div className="text-[11px] text-white/45 truncate mt-0.5">
-                      {subtitleLabel}
+                    <div className="text-[10px] text-white/70 tabular-nums leading-tight">
+                      {formatCompactCountdown(item.targetMs, nowMs)}
                     </div>
                   </div>
-
-                  <span className="text-xs font-semibold tabular-nums text-white/75 shrink-0">
-                    {formatCompactCountdown(row.targetMs, nowMs)}
-                  </span>
-                </div>
+                </button>
               )
             })}
           </div>
-        ) : (
-          <div className="flex-1 flex items-center justify-center text-xs text-white/40">
-            No additional upcoming releases
-          </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Razor-thin inner glass edge across entire full-bleed card */}
+      <div className="pointer-events-none absolute inset-0 rounded-[28px] ring-1 ring-inset ring-white/[0.12] z-20" />
     </div>
   )
 }
