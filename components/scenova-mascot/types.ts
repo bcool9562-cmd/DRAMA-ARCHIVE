@@ -1,7 +1,14 @@
-export type MascotMood = 'idle' | 'tea' | 'thinking' | 'pout'
+export type MascotMood = 'idle' | 'tea' | 'thinking' | 'sit'
+export type MascotPose = MascotMood | 'walk1' | 'walk2' | 'avatar'
 
 export type MascotBadge = 'OFFICIAL' | 'MELON'
-export type MascotCategory = 'K-Drama' | 'C-Drama' | 'Cast Buzz'
+export type MascotCategory = 'K-Drama' | 'C-Drama' | 'Melon / Rumor'
+
+export interface MascotSection {
+  type: 'confirmed' | 'melon'
+  heading: string
+  text: string
+}
 
 export interface MascotSource {
   title: string
@@ -14,6 +21,7 @@ export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
+  sections?: MascotSection[]
   mood?: MascotMood
   sources?: MascotSource[]
   timestamp: number
@@ -26,10 +34,12 @@ export interface HotTeaItem {
   summary: string
   source: string
   url: string
+  imageUrl?: string
   publishedAt: string
   relativeTime: string
   badge: MascotBadge
   category: MascotCategory
+  region: 'K-Drama' | 'C-Drama'
   lang: 'en' | 'ko' | 'zh'
 }
 

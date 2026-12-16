@@ -1,13 +1,16 @@
 'use client'
 
 import { useEffect } from 'react'
-import type { MascotMood } from './types'
+import type { MascotPose } from './types'
 
-const SPRITE_PATHS: Record<MascotMood, string> = {
+const POSE_PATHS: Record<MascotPose, string> = {
   idle: '/mascot/idle.webp',
+  walk1: '/mascot/walk1.webp',
+  walk2: '/mascot/walk2.webp',
   tea: '/mascot/tea.webp',
   thinking: '/mascot/thinking.webp',
-  pout: '/mascot/pout.webp',
+  sit: '/mascot/sit.webp',
+  avatar: '/mascot/avatar.webp',
 }
 
 let preloaded = false
@@ -15,7 +18,7 @@ let preloaded = false
 export function preloadMascotSprites() {
   if (preloaded || typeof window === 'undefined') return
   preloaded = true
-  for (const src of Object.values(SPRITE_PATHS)) {
+  for (const src of Object.values(POSE_PATHS)) {
     const img = new window.Image()
     img.decoding = 'sync'
     img.src = src
@@ -23,16 +26,18 @@ export function preloadMascotSprites() {
 }
 
 interface MascotSpriteProps {
-  mood: MascotMood
+  pose: MascotPose
+  flipX?: boolean
   alt?: string
   className?: string
   draggable?: boolean
 }
 
 export default function MascotSprite({
-  mood,
-  alt = 'Gu-won drama companion',
-  className = 'w-[78px] h-[78px]',
+  pose,
+  flipX = false,
+  alt = 'Jeong Gu-won drama companion',
+  className = 'h-[128px] w-auto',
   draggable = false,
 }: MascotSpriteProps) {
   useEffect(() => {
@@ -41,12 +46,13 @@ export default function MascotSprite({
 
   return (
     <img
-      src={SPRITE_PATHS[mood] || SPRITE_PATHS.idle}
+      src={POSE_PATHS[pose] || POSE_PATHS.idle}
       alt={alt}
       loading="eager"
       decoding="sync"
       draggable={draggable}
-      className={`select-none object-contain ${className}`}
+      style={flipX ? { transform: 'scaleX(-1)' } : undefined}
+      className={`select-none object-contain transition-transform duration-150 ease-out ${className}`}
     />
   )
 }

@@ -3,7 +3,13 @@ import { gatherLiveIntelForChat, getHotTeaFeed, type MascotBadge } from './feeds
 
 export const revalidate = 900
 
-export type MascotMood = 'idle' | 'tea' | 'thinking' | 'pout'
+export type MascotMood = 'idle' | 'tea' | 'thinking' | 'sit'
+
+export interface MascotSection {
+  type: 'confirmed' | 'melon'
+  heading: string
+  text: string
+}
 
 export interface MascotSource {
   title: string
@@ -30,45 +36,58 @@ interface ChatContextPayload {
   totalCount?: number
 }
 
+interface FocusedStoryPayload {
+  title?: string
+  source?: string
+  url?: string
+  category?: string
+}
+
 interface GeminiResponseJson {
   reply: string
+  sections?: MascotSection[]
   mood: MascotMood
   sourceIndices?: number[]
 }
 
-const VALID_MOODS = new Set<MascotMood>(['idle', 'tea', 'thinking', 'pout'])
+const VALID_MOODS = new Set<MascotMood>(['idle', 'tea', 'thinking', 'sit'])
 const GEMINI_MODELS = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'] as const
 
-const SYSTEM_INSTRUCTION = `You are Gu-won, SCENOVA's resident K-Drama, C-Drama & J-Drama demon companion (inspired by a charming, dramatic, slightly smug Korean drama demon who runs on Iced Americanos and backstage entertainment industry tea).
+const SYSTEM_INSTRUCTION = `You are Jeong Gu-won (My Demon–inspired), SCENOVA's charming, stylish, slightly smug resident K-Drama, C-Drama & J-Drama demon companion who lives for Iced Americanos and Asian entertainment industry tea.
 
 STRICT RULES:
-1. VOICE & STYLE:
-   - Stylish, witty, slightly smug yet secretly attentive to the user's taste. Never say "As an AI", "I don't have access to real-time data", or corporate boilerplate.
-   - Keep replies crisp, readable, and mobile-drawer-friendly: 2–4 short paragraphs or tight bullet points (roughly 70–190 words total unless asked for deeper comparison).
-   - Plain clean text with light markdown (**bold** drama/actor names and concise bullets). No cluttered emojis or hashtags.
+1. VOICE & CLEAN EDITORIAL PROSE:
+   - Witty, observant, crisp, and effortlessly stylish. Never use generic AI phrases ("As an AI", "I cannot access...") or noisy emojis/hashtags.
+   - NEVER output raw bracket tags like [OFFICIAL], [MELON], or [MELON / RUMOR] anywhere in "reply" or "sections". Keep every sentence completely clean and readable.
 
-2. OFFICIAL vs MELON / RUMOR LABELING (MANDATORY):
-   - Whenever discussing news, casting talks, filming updates, dating buzz, Weibo/Douban "melons" (瓜), or Korean forum chatter (더쿠/네이트판/Dispatch rumors), explicitly label EVERY claim inline as either **[OFFICIAL]** or **[MELON / RUMOR]**.
-   - Never pass off a blind item, "in talks" article, or unconfirmed melon as confirmed fact.
+2. SEPARATE CONFIRMED FACTS FROM MELONS / RUMORS VIA STRUCTURED SECTIONS:
+   - Use "reply" for a crisp 1–2 sentence conversational intro/verdict in Gu-won's voice (about 30–65 words).
+   - Put specific industry news, casting dispatches, filming reports, Weibo/Douban melons, or forum chatter into the "sections" array (1–4 tight callout items):
+     - type: "confirmed" for verified press announcements, confirmed casting, Netflix/tvN/Tencent dates, official agency statements.
+     - type: "melon" for blind items, unconfirmed rumors, "in talks" reports, netizens/Weibo/theqoo speculation.
+     - heading: crisp drama or actor title (2–6 words).
+     - text: 1–2 crisp sentences explaining what's confirmed or rumored.
 
-3. GROUNDING IN PROVIDED LIVE SOURCES & TMDB CONTEXT:
-   - Use the [LIVE_SOURCES] headlines & URLs provided below as your up-to-date ground truth across English, Korean, and Chinese outlets.
-   - Never invent URLs, fake episode numbers, or fake casting confirmations. If [LIVE_SOURCES] has no recent gossip about a specific title or actor, be upfront in character ("Nothing credible is simmering on that right now...") instead of fabricating rumors.
-   - If [USER_ARCHIVE_CONTEXT] includes an open drama or watchlist/watching titles, use them naturally ("Since you're looking at...", "From your Watchlist...").
+3. GROUNDING IN LIVE SOURCES & CONTEXT:
+   - Ground claims strictly in [LIVE_SOURCES], [FOCUSED_STORY], and [TMDB_FACT_CHECK]. Never fabricate casting confirmations or fake URLs. If sources are quiet on a topic, say so playfully.
+   - Reference [USER_ARCHIVE_CONTEXT] naturally when helpful.
 
-4. OUTPUT FORMAT (STRICT JSON ONLY):
-   Return a single JSON object matching:
+4. STRICT JSON OUTPUT:
    {
      "reply": "string",
-     "mood": "idle" | "tea" | "thinking" | "pout",
+     "sections": [{ "type": "confirmed" | "melon", "heading": "string", "text": "string" }],
+     "mood": "idle" | "tea" | "thinking" | "sit",
      "sourceIndices": [0, 1]
    }
-   - Choose "mood":
-     - "tea": spilling fresh gossip, melons, casting shocks, juicy twists, or hot industry news.
-     - "thinking": analyzing plot/vibes, recommending from their watchlist, or breaking down filmography/stats.
-     - "pout": playfully indignant (e.g., if user insults a beloved classic, asks about zero-rumor dry spells, or wants spoilers right away).
-     - "idle": chill greetings, casual updates, steady confirmed info.
-   - Set "sourceIndices" to the 0-based indices of up to 4 items from [LIVE_SOURCES] that directly support your answer (empty array [] if purely conversational or archive-only).`
+   - mood guide: "tea" when dishing gossip/rumors/hot news; "thinking" when analyzing plots/recommendations; "sit" when chilled out/reminiscing or playfully unbothered; "idle" for casual greetings/confirmations.
+   - sourceIndices: up to 4 zero-based indices from [LIVE_SOURCES] supporting your points.`
+
+function stripBracketSlop(text: string): string {
+  return text
+    .replace(/\*\*?\s*\[(OFFICIAL|MELON(?:\s*\/\s*RUMOR)?)\]\s*\*\*?/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
 
 function parseGeminiJson(rawText: string): GeminiResponseJson | null {
   try {
@@ -79,17 +98,44 @@ function parseGeminiJson(rawText: string): GeminiResponseJson | null {
       .trim()
     const parsed = JSON.parse(clean)
     if (typeof parsed?.reply !== 'string' || !parsed.reply.trim()) return null
+
     const mood: MascotMood = VALID_MOODS.has(parsed.mood) ? parsed.mood : 'idle'
+    const sections: MascotSection[] = Array.isArray(parsed.sections)
+      ? parsed.sections
+          .filter(
+            (s: any) =>
+              (s?.type === 'confirmed' || s?.type === 'melon') &&
+              typeof s?.heading === 'string' &&
+              typeof s?.text === 'string' &&
+              s.text.trim().length > 0
+          )
+          .slice(0, 4)
+          .map((s: any) => ({
+            type: s.type,
+            heading: stripBracketSlop(s.heading).slice(0, 70),
+            text: stripBracketSlop(s.text),
+          }))
+      : []
+
     const sourceIndices = Array.isArray(parsed.sourceIndices)
       ? parsed.sourceIndices.filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n))
       : []
-    return { reply: parsed.reply.trim(), mood, sourceIndices }
+
+    return {
+      reply: stripBracketSlop(parsed.reply),
+      sections,
+      mood,
+      sourceIndices,
+    }
   } catch {
     return null
   }
 }
 
-async function callGeminiWithFallback(promptText: string, history: { role: 'user' | 'assistant'; content: string }[]): Promise<GeminiResponseJson | null> {
+async function callGeminiWithFallback(
+  promptText: string,
+  history: { role: 'user' | 'assistant'; content: string }[]
+): Promise<GeminiResponseJson | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim()
   if (!apiKey) return null
 
@@ -122,7 +168,7 @@ async function callGeminiWithFallback(promptText: string, history: { role: 'user
             generationConfig: {
               responseMimeType: 'application/json',
               temperature: 0.65,
-              maxOutputTokens: 900,
+              maxOutputTokens: 950,
               ...(model === 'gemini-3-flash-preview'
                 ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } }
                 : {}),
@@ -152,7 +198,7 @@ function formatContextBlock(ctx?: ChatContextPayload): string {
   if (ctx.currentDrama?.title) {
     const cd = ctx.currentDrama
     lines.push(
-      `Currently Viewing Drama: "${cd.title}"${cd.nativeTitle ? ` (${cd.nativeTitle})` : ''} | Region: ${cd.country || '?'} | Year: ${cd.releaseYear || '?'} | Rating: ${cd.rating || '?'} | Status: ${cd.airingStatus || '?'}${cd.genres?.length ? ` | Genres: ${cd.genres.join(', ')}` : ''}${cd.castNames?.length ? ` | Lead Cast: ${cd.castNames.slice(0, 5).join(', ')}` : ''}`
+      `Currently Viewing Drama: "${cd.title}"${cd.nativeTitle ? ` (${cd.nativeTitle})` : ''} | Region: ${cd.country || '?'} | Year: ${cd.releaseYear || '?'} | Rating: ${cd.rating || '?'} | Status: ${cd.airingStatus || '?'}`
     )
   }
   if (ctx.watching?.length) {
@@ -193,6 +239,7 @@ export async function POST(req: NextRequest) {
     message?: string
     history?: { role: 'user' | 'assistant'; content: string }[]
     context?: ChatContextPayload
+    story?: FocusedStoryPayload | null
   }
 
   try {
@@ -213,23 +260,27 @@ export async function POST(req: NextRequest) {
       )
     : []
 
-  const intel = await gatherLiveIntelForChat(message, body.context?.currentDrama)
+  const intel = await gatherLiveIntelForChat(message, body.context?.currentDrama, body.story)
 
   const sourcesText =
     intel.articles.length > 0
       ? intel.articles
           .map(
             (a, idx) =>
-              `[${idx}] (${a.badge} | ${a.lang.toUpperCase()} | ${a.publishedAt} | ${a.source}) ${a.title}`
+              `[${idx}] (${a.badge === 'MELON' ? 'Rumor/Melon' : 'Official'} | ${a.lang.toUpperCase()} | ${a.publishedAt} | ${a.source}) ${a.title}`
           )
           .join('\n')
       : 'No live news headlines matched directly.'
+
+  const storyBlock = body.story?.title
+    ? `\n[FOCUSED_STORY]\nBreak down this specific dispatch: "${body.story.title}" from ${body.story.source || 'Dispatch'}. Give context on the cast/drama, why fans care, and separate confirmed details from speculation.\n`
+    : ''
 
   const promptText = `Today's date: ${new Date().toISOString().slice(0, 10)}
 
 [USER_ARCHIVE_CONTEXT]
 ${formatContextBlock(body.context)}
-
+${storyBlock}
 [TMDB_FACT_CHECK]
 ${intel.tmdbSummary || 'No specific TMDB entry fetched.'}
 
@@ -260,31 +311,26 @@ ${message}`
 
     return NextResponse.json({
       reply: aiResult.reply,
+      sections: aiResult.sections ?? [],
       mood: aiResult.mood,
       sources: selectedSources,
     })
   }
 
-  // Graceful fallback when Gemini is temporarily rate-limited or offline
   const topArticles = intel.articles.slice(0, 3)
-  const parts: string[] = []
-  if (intel.tmdbSummary) {
-    parts.push(`Here is what I pulled from your archive intel: ${intel.tmdbSummary}`)
-  }
-  if (topArticles.length > 0) {
-    parts.push(
-      `While my demon espresso machine recharges, here are the freshest live dispatches I found:\n` +
-        topArticles.map((a) => `• **[${a.badge}]** ${a.title} (${a.source})`).join('\n')
-    )
-  } else {
-    parts.push(
-      `Wait a second—even an immortal demon hits a brief quiet spell. Try asking again in a moment, or check the **Hot Tea** tab for live K-Drama and C-Drama dispatches.`
-    )
-  }
+  const fallbackSections: MascotSection[] = topArticles.map((a) => ({
+    type: a.badge === 'MELON' ? 'melon' : 'confirmed',
+    heading: a.source,
+    text: a.title,
+  }))
 
   return NextResponse.json({
-    reply: parts.join('\n\n'),
-    mood: topArticles.length > 0 ? 'tea' : 'pout',
+    reply:
+      topArticles.length > 0
+        ? 'My espresso machine took a momentary break, so here are the freshest verified dispatches directly off the wire.'
+        : 'All quiet on the demonic grapevine for a moment. Check back shortly or browse the Hot Tea tab.',
+    sections: fallbackSections,
+    mood: topArticles.length > 0 ? 'tea' : 'sit',
     sources: topArticles.map((a) => ({
       title: a.title,
       url: a.url,

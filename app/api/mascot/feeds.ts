@@ -2,7 +2,7 @@ import { tmdbFetch } from '@/lib/tmdb'
 import { getDramaDetailFast } from '@/lib/tmdb-server'
 
 export type MascotBadge = 'OFFICIAL' | 'MELON'
-export type MascotCategory = 'K-Drama' | 'C-Drama' | 'Cast Buzz'
+export type MascotCategory = 'K-Drama' | 'C-Drama' | 'Melon / Rumor'
 
 export interface HotTeaItem {
   id: string
@@ -11,10 +11,12 @@ export interface HotTeaItem {
   summary: string
   source: string
   url: string
+  imageUrl?: string
   publishedAt: string
   relativeTime: string
   badge: MascotBadge
   category: MascotCategory
+  region: 'K-Drama' | 'C-Drama'
   lang: 'en' | 'ko' | 'zh'
 }
 
@@ -24,9 +26,10 @@ interface RawRssItem {
   summary: string
   source: string
   url: string
+  imageUrl?: string
   publishedAt: string
   lang: 'en' | 'ko' | 'zh'
-  feedHint: 'soompi' | 'dramapanda' | 'gnews_en' | 'gnews_ko' | 'gnews_zh' | 'gnews_buzz'
+  feedHint: 'soompi' | 'dramapanda' | 'koalas' | 'gnews_en' | 'gnews_ko' | 'gnews_zh'
 }
 
 const HOT_FEED_TTL_MS = 15 * 60 * 1000
@@ -100,6 +103,39 @@ function extractTag(block: string, tag: string): string {
   return block.match(re)?.[1] ?? ''
 }
 
+function isUsableImageUrl(url?: string): url is string {
+  if (!url) return false
+  const clean = url.trim()
+  if (!clean.startsWith('http')) return false
+  const lower = clean.toLowerCase()
+  if (
+    lower.includes('emoji') ||
+    lower.includes('gravatar') ||
+    lower.includes('1x1') ||
+    lower.includes('pixel') ||
+    lower.includes('avatar') ||
+    lower.endsWith('.svg')
+  ) {
+    return false
+  }
+  return true
+}
+
+function extractRssImage(block: string, rawDesc: string, rawEncoded: string): string | undefined {
+  const mediaMatch = block.match(/<media:(?:content|thumbnail)[^>]+url=["']([^"']+)["']/i)
+  if (isUsableImageUrl(mediaMatch?.[1])) return decodeHtmlEntities(mediaMatch[1])
+
+  const encMatch = block.match(/<enclosure[^>]+url=["']([^"']+)["']/i)
+  if (isUsableImageUrl(encMatch?.[1])) return decodeHtmlEntities(encMatch[1])
+
+  const html = decodeHtmlEntities(`${rawEncoded} ${rawDesc}`)
+  const imgMatches = [...html.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)]
+  for (const m of imgMatches) {
+    if (isUsableImageUrl(m[1])) return m[1]
+  }
+  return undefined
+}
+
 function splitHeadlineSource(rawTitle: string, fallbackSource: string): { title: string; source: string } {
   const clean = stripTagsAndNormalize(rawTitle)
   const sepIdx = clean.lastIndexOf(' - ')
@@ -118,14 +154,11 @@ function splitHeadlineSource(rawTitle: string, fallbackSource: string): { title:
 function isUsefulHeadline(title: string): boolean {
   if (!title || title.length < 10) return false
   if (/^[\s·.|_-]+$/.test(title)) return false
-  // Filter bare portal titles like "新浪网·" or "NAVER"
   if (/^(新浪网|手机新浪网|搜狐|网易|腾讯网|微博|豆瓣)[·\s\-|]*$/.test(title)) return false
-  // Ignore multi-paragraph social copy blobs over 220 chars by checking cleaned length
   return true
 }
 
 function clampHeadline(title: string): string {
-  // Some social reposts in Google News embed whole captions separated by " | via "
   const pipeViaIdx = title.indexOf(' | via ')
   let t = pipeViaIdx > 25 ? title.slice(0, pipeViaIdx).trim() : title
   if (t.length > 145) {
@@ -139,7 +172,7 @@ export function classifyFeedItem(
   summary: string,
   feedHint: RawRssItem['feedHint'],
   lang: 'en' | 'ko' | 'zh'
-): { badge: MascotBadge; category: MascotCategory } {
+): { badge: MascotBadge; category: MascotCategory; region: 'K-Drama' | 'C-Drama' } {
   const titleLower = title.toLowerCase()
   const combinedLower = `${title} ${summary}`.toLowerCase()
 
@@ -156,31 +189,21 @@ export function classifyFeedItem(
   const badge: MascotBadge = isMelon ? 'MELON' : 'OFFICIAL'
 
   const cdramaSignals = [
-    'c-drama', 'cdrama', 'c-news', 'chinese drama', 'dramapanda', 'tencent',
+    'c-drama', 'cdrama', 'c-news', 'chinese drama', 'dramapanda', 'koala', 'tencent',
     'iqiyi', 'youku', 'mango tv', 'wetv', 'hengdian', '陆剧', '古偶', '定档',
     '横店', '微博', '豆瓣', '芒果', '爱奇艺', '优酷', '赵丽颖', '任嘉伦', '肖战',
+    'bai lu', 'chen zhe yuan', 'xu kai', 'tian xi wei', 'rong zishan', 'chen duling',
   ]
-  const isCastingOrGossip =
-    /\b(casting|in talks|offered|dating|scandal|blind item|rumor|rumour|agency|wedding|couple|relationship|controversy|detained|apologize|apology|debate)\b/i.test(
-      titleLower
-    ) || /열애|결혼|소속사|논란|热搜|绯闻|瓜/.test(title)
-
-  const isEpisodeStill = /\bin\s+[“"'‘][^”"'’]+[”"'’]/i.test(title) && !isCastingOrGossip
-
-  let category: MascotCategory = 'K-Drama'
-  if (
+  const region: 'K-Drama' | 'C-Drama' =
     lang === 'zh' ||
     feedHint === 'dramapanda' ||
+    feedHint === 'koalas' ||
     cdramaSignals.some((k) => combinedLower.includes(k))
-  ) {
-    category = feedHint === 'dramapanda' && isCastingOrGossip && !titleLower.includes('drama')
-      ? 'Cast Buzz'
-      : 'C-Drama'
-  } else if (isCastingOrGossip && !isEpisodeStill) {
-    category = 'Cast Buzz'
-  }
+      ? 'C-Drama'
+      : 'K-Drama'
 
-  return { badge, category }
+  const category: MascotCategory = isMelon ? 'Melon / Rumor' : region
+  return { badge, category, region }
 }
 
 async function fetchRssFeed(
@@ -195,10 +218,7 @@ async function fetchRssFeed(
 ): Promise<RawRssItem[]> {
   try {
     const res = await fetch(url, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      },
+      headers: { 'User-Agent': 'Mozilla/5.0' },
       next: { revalidate: opts.revalidateSeconds ?? 900 },
       signal: AbortSignal.timeout(4000),
     })
@@ -216,6 +236,7 @@ async function fetchRssFeed(
       const rawPubDate = stripTagsAndNormalize(extractTag(block, 'pubDate'))
       const rawSource = stripTagsAndNormalize(extractTag(block, 'source'))
       const rawDesc = extractTag(block, 'description')
+      const rawEncoded = extractTag(block, 'content:encoded')
 
       if (!rawLink.startsWith('http')) continue
 
@@ -223,12 +244,13 @@ async function fetchRssFeed(
       const cleanedTitle = clampHeadline(splitTitle)
       if (!isUsefulHeadline(cleanedTitle)) continue
 
+      const imageUrl = extractRssImage(block, rawDesc, rawEncoded)
+
       let summary = stripTagsAndNormalize(rawDesc)
-      // Google News descriptions repeat the headline link text + source name
       if (!summary || summary.length < 18 || summary.startsWith(cleanedTitle.slice(0, 20))) {
-        summary = `${source} report`
-      } else if (summary.length > 155) {
-        summary = `${summary.slice(0, 152).trimEnd()}...`
+        summary = ''
+      } else if (summary.length > 140) {
+        summary = `${summary.slice(0, 137).trimEnd()}...`
       }
 
       const parsedTime = Date.parse(rawPubDate)
@@ -241,16 +263,73 @@ async function fetchRssFeed(
         summary,
         source,
         url: rawLink,
+        imageUrl,
         publishedAt,
         lang: opts.lang,
         feedHint: opts.feedHint,
       })
 
-      if (results.length >= (opts.limit ?? 10)) break
+      if (results.length >= (opts.limit ?? 8)) break
     }
     return results
   } catch {
     return []
+  }
+}
+
+async function fetchOgImage(url: string): Promise<string | undefined> {
+  if (!url || url.includes('news.google.com')) return undefined
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(2500),
+    })
+    if (!res.ok) return undefined
+    const html = await res.text()
+    const og = html.match(
+      /<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]*content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image|twitter:image)["']/i
+    )
+    const candidate = decodeHtmlEntities(og?.[1] || og?.[2] || '')
+    return isUsableImageUrl(candidate) ? candidate : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function extractTmdbQueryCandidate(title: string): string | null {
+  const quoted = title.match(/[“"‘'《「]([^”"’'》」]{3,36})[”"’'》」]/)?.[1]
+  if (quoted && !/^(absurd|melon|rumor)$/i.test(quoted.trim())) {
+    return quoted.trim()
+  }
+  const capitalizedNames = title.match(/\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\b/g)
+  if (capitalizedNames) {
+    const filtered = capitalizedNames.find(
+      (n) =>
+        !/^(Reasons To|Hard Lessons|Takes On|Faces A|South China|Korea Herald|Time Magazine|Teen Vogue|The Best|Chinese Drama|Korean Drama|Blind Item|About An)/i.test(
+          n
+        )
+    )
+    if (filtered) return filtered
+  }
+  return null
+}
+
+async function fetchTmdbThumbnailFallback(title: string): Promise<string | undefined> {
+  const query = extractTmdbQueryCandidate(title)
+  if (!query) return undefined
+  try {
+    const res = await Promise.race([
+      tmdbFetch<{ results?: any[] }>('/search/multi', { query }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
+    ])
+    const match = res?.results?.find(
+      (r) => r?.poster_path || r?.profile_path || r?.backdrop_path
+    )
+    const path = match?.poster_path || match?.profile_path || match?.backdrop_path
+    return path ? `https://image.tmdb.org/t/p/w342${path}` : undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -262,7 +341,7 @@ async function translateCjkHeadlines(items: RawRssItem[]): Promise<Map<number, {
   const targets = items
     .map((item, idx) => ({ idx, item }))
     .filter(({ item }) => item.lang !== 'en')
-    .slice(0, 12)
+    .slice(0, 10)
 
   if (targets.length === 0) return translated
 
@@ -284,7 +363,7 @@ async function translateCjkHeadlines(items: RawRssItem[]): Promise<Map<number, {
               parts: [
                 {
                   text:
-                    'Translate these Korean and Chinese entertainment headlines into crisp, natural English news headlines (keep actor/drama names accurate). Return JSON array of objects with { "idx": number, "title": string, "summary": string }.\n\n' +
+                    'Translate these Korean and Chinese entertainment headlines into crisp, natural English headlines (keep actor/drama names accurate). Return JSON array of { "idx": number, "title": string, "summary": string }.\n\n' +
                     payloadLines.join('\n'),
                 },
               ],
@@ -295,7 +374,7 @@ async function translateCjkHeadlines(items: RawRssItem[]): Promise<Map<number, {
             temperature: 0.2,
           },
         }),
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(4000),
       }
     )
 
@@ -315,7 +394,7 @@ async function translateCjkHeadlines(items: RawRssItem[]): Promise<Map<number, {
       }
     }
   } catch {
-    // Graceful fallback: keep original headlines if translation fails or times out
+    // Graceful fallback: keep original headlines
   }
 
   return translated
@@ -327,17 +406,23 @@ export async function getHotTeaFeed(): Promise<{ items: HotTeaItem[]; updatedAt:
   }
 
   const settled = await Promise.allSettled([
-    fetchRssFeed('https://www.soompi.com/feed', {
-      lang: 'en',
-      feedHint: 'soompi',
-      fallbackSource: 'Soompi',
-      limit: 8,
-    }),
     fetchRssFeed('https://dramapanda.com/feed/', {
       lang: 'en',
       feedHint: 'dramapanda',
       fallbackSource: 'DramaPanda',
-      limit: 8,
+      limit: 6,
+    }),
+    fetchRssFeed('https://www.soompi.com/feed', {
+      lang: 'en',
+      feedHint: 'soompi',
+      fallbackSource: 'Soompi',
+      limit: 7,
+    }),
+    fetchRssFeed('https://koalasplayground.com/feed/', {
+      lang: 'en',
+      feedHint: 'koalas',
+      fallbackSource: "Koala's Playground",
+      limit: 5,
     }),
     fetchRssFeed(
       `https://news.google.com/rss/search?q=${encodeURIComponent(
@@ -346,8 +431,8 @@ export async function getHotTeaFeed(): Promise<{ items: HotTeaItem[]; updatedAt:
       {
         lang: 'en',
         feedHint: 'gnews_en',
-        fallbackSource: 'K/C Entertainment',
-        limit: 8,
+        fallbackSource: 'Entertainment Desk',
+        limit: 6,
       }
     ),
     fetchRssFeed(
@@ -358,7 +443,7 @@ export async function getHotTeaFeed(): Promise<{ items: HotTeaItem[]; updatedAt:
         lang: 'ko',
         feedHint: 'gnews_ko',
         fallbackSource: 'K-Media',
-        limit: 6,
+        limit: 5,
       }
     ),
     fetchRssFeed(
@@ -369,7 +454,7 @@ export async function getHotTeaFeed(): Promise<{ items: HotTeaItem[]; updatedAt:
         lang: 'zh',
         feedHint: 'gnews_zh',
         fallbackSource: 'C-Ent Buzz',
-        limit: 6,
+        limit: 5,
       }
     ),
   ])
@@ -380,7 +465,10 @@ export async function getHotTeaFeed(): Promise<{ items: HotTeaItem[]; updatedAt:
     if (res.status !== 'fulfilled') continue
     const bucket: RawRssItem[] = []
     for (const item of res.value) {
-      const dedupeKey = item.title.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff\uac00-\ud7af]/g, '').slice(0, 48)
+      const dedupeKey = item.title
+        .toLowerCase()
+        .replace(/[^a-z0-9\u4e00-\u9fff\uac00-\ud7af]/g, '')
+        .slice(0, 48)
       if (!dedupeKey || seenKey.has(dedupeKey)) continue
       seenKey.add(dedupeKey)
       bucket.push(item)
@@ -389,29 +477,48 @@ export async function getHotTeaFeed(): Promise<{ items: HotTeaItem[]; updatedAt:
     if (bucket.length > 0) buckets.push(bucket)
   }
 
-  // Round-robin interleave across Soompi / DramaPanda / EN / KO / ZH feeds so Hot Tea stays varied above the fold
   const combined: RawRssItem[] = []
   let round = 0
-  while (combined.length < 22) {
-    let addedInRound = false
+  while (combined.length < 20) {
+    let added = false
     for (const bucket of buckets) {
       if (bucket[round]) {
         combined.push(bucket[round])
-        addedInRound = true
+        added = true
       }
     }
-    if (!addedInRound) break
+    if (!added) break
     round += 1
   }
 
-  // Translate Korean & Chinese headlines for crisp English readability while preserving originalTitle
-  const selectedRaw = combined.slice(0, 20)
-  const translations = await translateCjkHeadlines(selectedRaw)
+  const selectedRaw = combined.slice(0, 18)
+
+  // Run CJK translation and missing image enrichment (og:image -> TMDB fallback) in parallel!
+  const [translations, enrichedImages] = await Promise.all([
+    translateCjkHeadlines(selectedRaw),
+    Promise.all(
+      selectedRaw.map(async (item) => {
+        if (item.imageUrl) return item.imageUrl
+        const og = await fetchOgImage(item.url)
+        if (og) return og
+        return undefined
+      })
+    ),
+  ])
+
+  // Secondary TMDB thumbnail lookup using English-translated titles for Google News items without og:image
+  const finalImages = await Promise.all(
+    selectedRaw.map(async (item, idx) => {
+      if (enrichedImages[idx]) return enrichedImages[idx]
+      const trTitle = translations.get(idx)?.title || item.title
+      return fetchTmdbThumbnailFallback(trTitle)
+    })
+  )
 
   const items: HotTeaItem[] = selectedRaw.map((item, idx) => {
     const tr = translations.get(idx)
     const displayTitle = tr?.title || item.title
-    const { badge, category } = classifyFeedItem(
+    const { badge, category, region } = classifyFeedItem(
       `${displayTitle} ${item.title}`,
       item.summary,
       item.feedHint,
@@ -425,10 +532,12 @@ export async function getHotTeaFeed(): Promise<{ items: HotTeaItem[]; updatedAt:
       summary: tr?.summary || item.summary,
       source: item.source,
       url: item.url,
+      ...(finalImages[idx] ? { imageUrl: finalImages[idx] } : {}),
       publishedAt: item.publishedAt,
       relativeTime: formatRelativeTime(item.publishedAt),
       badge,
       category,
+      region,
       lang: item.lang,
     }
   })
@@ -447,7 +556,7 @@ const STOPWORDS = new Set([
   'news', 'tea', 'gossip', 'rumor', 'rumors', 'melon', 'melons', 'drama', 'dramas',
   'kdrama', 'cdrama', 'jdrama', 'tell', 'give', 'should', 'watch', 'worth', 'next',
   'from', 'archive', 'my', 'your', 'on', 'in', 'at', 'to', 'of', 'a', 'an', 'it',
-  'its', 'season', 'episode', 'spoilers', 'without', 'cast', 'ending', 'like',
+  'its', 'season', 'episode', 'spoilers', 'without', 'cast', 'ending', 'like', 'spill',
 ])
 
 function extractTopicTerms(message: string, currentTitle?: string): string {
@@ -484,9 +593,11 @@ export interface LiveIntelBundle {
 
 export async function gatherLiveIntelForChat(
   message: string,
-  currentDrama?: { id?: number; title?: string; nativeTitle?: string; country?: string } | null
+  currentDrama?: { id?: number; title?: string; nativeTitle?: string; country?: string } | null,
+  focusedStory?: { title?: string; source?: string; url?: string } | null
 ): Promise<LiveIntelBundle> {
-  const topic = extractTopicTerms(message, currentDrama?.title)
+  const queryBase = focusedStory?.title || message
+  const topic = extractTopicTerms(queryBase, currentDrama?.title)
   const searchQuery = topic ? `${topic} drama` : 'Korean drama OR Chinese drama casting premiere'
   const koQuery = currentDrama?.nativeTitle
     ? `${currentDrama.nativeTitle} 드라마`
@@ -504,7 +615,7 @@ export async function gatherLiveIntelForChat(
   const [enRes, koRes, zhRes, hotRes, tmdbRes] = await Promise.allSettled([
     fetchRssFeed(
       `https://news.google.com/rss/search?q=${encodeURIComponent(searchQuery)}&hl=en-US&gl=US&ceid=US:en`,
-      { lang: 'en', feedHint: 'gnews_en', fallbackSource: 'Entertainment News', revalidateSeconds: 300, limit: 6 }
+      { lang: 'en', feedHint: 'gnews_en', fallbackSource: 'Entertainment Desk', revalidateSeconds: 300, limit: 6 }
     ),
     fetchRssFeed(
       `https://news.google.com/rss/search?q=${encodeURIComponent(koQuery)}&hl=ko&gl=KR&ceid=KR:ko`,
@@ -531,6 +642,17 @@ export async function gatherLiveIntelForChat(
     if (!item.url || seenUrl.has(item.url)) return
     seenUrl.add(item.url)
     articles.push(item)
+  }
+
+  if (focusedStory?.title && focusedStory?.url) {
+    pushArticle({
+      title: focusedStory.title,
+      source: focusedStory.source || 'Selected Dispatch',
+      url: focusedStory.url,
+      publishedAt: new Date().toISOString().slice(0, 10),
+      lang: 'en',
+      badge: classifyFeedItem(focusedStory.title, '', 'gnews_en', 'en').badge,
+    })
   }
 
   for (const r of [enRes, koRes, zhRes]) {

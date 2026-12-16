@@ -5,7 +5,9 @@ import {
   ArrowUp,
   ArrowUpRight,
   ExternalLink,
-  Minus,
+  EyeOff,
+  Footprints,
+  Pin,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -16,20 +18,14 @@ import type {
   ChatMessage,
   HotTeaItem,
   MascotArchiveContext,
-  MascotCategory,
   MascotMood,
 } from './types'
 
-const CHAT_STORAGE_KEY = 'scenova_mascot_chat_v1'
-const HOT_CACHE_KEY = 'scenova_mascot_hot_v1'
+const CHAT_STORAGE_KEY = 'scenova_mascot_chat_v2'
+const HOT_CACHE_KEY = 'scenova_mascot_hot_v2'
 const HOT_CACHE_TTL_MS = 10 * 60 * 1000
 
-const MOOD_STATUS: Record<MascotMood, string> = {
-  idle: 'On duty · Iced Americano in hand',
-  tea: 'Spilling fresh industry tea',
-  thinking: 'Digging through K/C-ent intel...',
-  pout: 'Unimpressed... try harder',
-}
+type HotFilter = 'All' | 'K-Drama' | 'C-Drama' | 'Melons'
 
 interface MascotDrawerProps {
   context: MascotArchiveContext
@@ -37,56 +33,31 @@ interface MascotDrawerProps {
   onTabChange: (tab: 'ask' | 'tea') => void
   onMoodChange: (mood: MascotMood) => void
   currentMood: MascotMood
+  roamEnabled: boolean
+  onToggleRoam: () => void
   onClose: () => void
-  onMinimizeToEdge: () => void
+  onHideMascot: () => void
 }
 
-function renderFormattedLine(line: string, lineKey: number) {
-  // Match [OFFICIAL] and [MELON / RUMOR] (even when wrapped in **bold**) before generic **bold** spans
-  const tokenRegex =
-    /((?:\*\*\s*)?\[OFFICIAL\](?:\s*\*\*)?|(?:\*\*\s*)?\[MELON(?:\s*\/\s*RUMOR)?\](?:\s*\*\*)?|\*\*[^*]+\*\*)/gi
-  const parts = line.split(tokenRegex)
-
-  return (
-    <span key={lineKey}>
-      {parts.map((part, idx) => {
-        if (/^(?:\*\*\s*)?\[OFFICIAL\](?:\s*\*\*)?$/i.test(part)) {
-          return (
-            <span
-              key={idx}
-              className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 text-[10px] font-semibold tracking-wide uppercase align-baseline"
-            >
-              OFFICIAL
-            </span>
-          )
-        }
-        if (/^(?:\*\*\s*)?\[MELON(?:\s*\/\s*RUMOR)?\](?:\s*\*\*)?$/i.test(part)) {
-          return (
-            <span
-              key={idx}
-              className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 text-[10px] font-semibold tracking-wide uppercase align-baseline"
-            >
-              MELON
-            </span>
-          )
-        }
-        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-          return (
-            <strong key={idx} className="font-semibold text-white">
-              {part.slice(2, -2)}
-            </strong>
-          )
-        }
-        return <span key={idx}>{part}</span>
-      })}
-    </span>
-  )
+function renderCleanInlineText(line: string) {
+  const clean = line.replace(/\*\*?\s*\[(OFFICIAL|MELON(?:\s*\/\s*RUMOR)?)\]\s*\*\*?/gi, '').trim()
+  const parts = clean.split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-white">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    return <span key={idx}>{part}</span>
+  })
 }
 
-function FormattedReply({ text }: { text: string }) {
-  const paragraphs = text.split(/\n{2,}/)
+function FormattedProse({ text }: { text: string }) {
+  const paragraphs = text.split(/\n{2,}/).filter((p) => p.trim().length > 0)
   return (
-    <div className="space-y-2 text-[13px] leading-[1.55] text-white/88 select-text">
+    <div className="space-y-2 text-[13px] leading-[1.55] text-white/90 select-text">
       {paragraphs.map((para, pIdx) => {
         const lines = para.split('\n').filter((l) => l.trim().length > 0)
         return (
@@ -94,14 +65,14 @@ function FormattedReply({ text }: { text: string }) {
             {lines.map((line, lIdx) => {
               const trimmed = line.trim()
               const isBullet = /^[•\-*]\s+/.test(trimmed)
-              const cleanLine = isBullet ? trimmed.replace(/^[•\-*]\s+/, '') : trimmed
+              const body = isBullet ? trimmed.replace(/^[•\-*]\s+/, '') : trimmed
               return isBullet ? (
                 <div key={lIdx} className="flex items-start gap-2 pl-0.5">
-                  <span className="mt-[7px] w-1 h-1 rounded-full bg-rose-400/80 shrink-0" />
-                  <div className="flex-1">{renderFormattedLine(cleanLine, lIdx)}</div>
+                  <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-rose-400/80 shrink-0" />
+                  <p className="flex-1">{renderCleanInlineText(body)}</p>
                 </div>
               ) : (
-                <p key={lIdx}>{renderFormattedLine(cleanLine, lIdx)}</p>
+                <p key={lIdx}>{renderCleanInlineText(body)}</p>
               )
             })}
           </div>
@@ -111,14 +82,57 @@ function FormattedReply({ text }: { text: string }) {
   )
 }
 
+function StoryThumbnail({ item }: { item: HotTeaItem }) {
+  const [failed, setFailed] = useState(false)
+  const fallbackBg =
+    item.category === 'Melon / Rumor'
+      ? 'from-violet-500/25 via-[#1c1627] to-rose-500/20'
+      : item.region === 'C-Drama'
+        ? 'from-amber-500/25 via-[#1d1814] to-rose-500/15'
+        : 'from-rose-500/25 via-[#1c151d] to-amber-500/15'
+
+  const initials = item.source
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('')
+
+  return (
+    <div
+      className={`w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-gradient-to-br ${fallbackBg} ring-1 ring-white/[0.08] flex items-center justify-center relative`}
+    >
+      {item.imageUrl && !failed ? (
+        <img
+          src={item.imageUrl}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+        />
+      ) : (
+        <span className="text-[12px] font-bold tracking-wider text-white/55">{initials || 'TV'}</span>
+      )}
+    </div>
+  )
+}
+
+function shortenTitle(title: string, maxLen = 46): string {
+  const clean = title.trim()
+  if (clean.length <= maxLen) return clean
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`
+}
+
 export default function MascotDrawer({
   context,
   activeTab,
   onTabChange,
   onMoodChange,
   currentMood,
+  roamEnabled,
+  onToggleRoam,
   onClose,
-  onMinimizeToEdge,
+  onHideMascot,
 }: MascotDrawerProps) {
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     if (typeof window === 'undefined') return []
@@ -136,14 +150,12 @@ export default function MascotDrawer({
   const [sending, setSending] = useState(false)
 
   const [hotItems, setHotItems] = useState<HotTeaItem[]>([])
-  const [hotUpdatedAt, setHotUpdatedAt] = useState<string | null>(null)
   const [hotLoading, setHotLoading] = useState(false)
-  const [hotFilter, setHotFilter] = useState<'All' | MascotCategory>('All')
+  const [hotFilter, setHotFilter] = useState<HotFilter>('All')
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  // Save chat history to localStorage (pure client-side persistence, 0 Supabase touch)
   useEffect(() => {
     try {
       localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-24)))
@@ -152,14 +164,12 @@ export default function MascotDrawer({
     }
   }, [messages])
 
-  // Auto-scroll chat to bottom on new messages
   useEffect(() => {
     if (activeTab === 'ask' && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
   }, [messages, sending, activeTab])
 
-  // Escape closes drawer cleanly
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -176,7 +186,6 @@ export default function MascotDrawer({
           const cached = JSON.parse(cachedRaw)
           if (cached?.ts && Date.now() - cached.ts < HOT_CACHE_TTL_MS && Array.isArray(cached.items)) {
             setHotItems(cached.items)
-            setHotUpdatedAt(cached.updatedAt || null)
             return
           }
         }
@@ -192,11 +201,10 @@ export default function MascotDrawer({
         const data = await res.json()
         const items = Array.isArray(data?.items) ? data.items : []
         setHotItems(items)
-        setHotUpdatedAt(data?.updatedAt || null)
         try {
           sessionStorage.setItem(
             HOT_CACHE_KEY,
-            JSON.stringify({ items, updatedAt: data?.updatedAt || null, ts: Date.now() })
+            JSON.stringify({ items, ts: Date.now() })
           )
         } catch {
           // Ignore storage failure
@@ -207,7 +215,6 @@ export default function MascotDrawer({
     }
   }, [])
 
-  // Preload/fetch Hot Tea feed silently or when tab opens
   useEffect(() => {
     if (activeTab === 'tea' && hotItems.length === 0 && !hotLoading) {
       loadHotTea(false)
@@ -215,9 +222,12 @@ export default function MascotDrawer({
   }, [activeTab, hotItems.length, hotLoading, loadHotTea])
 
   const sendMessage = useCallback(
-    async (textOverride?: string) => {
-      const text = (textOverride ?? input).trim()
-      if (!text || sending) return
+    async (
+      textOverride?: string,
+      storyPayload?: { title: string; source?: string; url?: string; category?: string }
+    ) => {
+      const visibleText = (textOverride ?? input).trim()
+      if (!visibleText || sending) return
 
       onTabChange('ask')
       if (!textOverride) setInput('')
@@ -225,11 +235,10 @@ export default function MascotDrawer({
       const userMsg: ChatMessage = {
         id: `u-${Date.now()}`,
         role: 'user',
-        content: text,
+        content: visibleText,
         timestamp: Date.now(),
       }
-      const nextHistory = [...messages, userMsg]
-      setMessages(nextHistory)
+      setMessages((prev) => [...prev, userMsg])
       setSending(true)
       onMoodChange('thinking')
 
@@ -238,7 +247,8 @@ export default function MascotDrawer({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            message: text,
+            message: visibleText,
+            story: storyPayload || null,
             history: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
             context: {
               currentDrama: context.currentDrama || null,
@@ -254,9 +264,9 @@ export default function MascotDrawer({
         const replyText =
           typeof data?.reply === 'string' && data.reply.trim()
             ? data.reply.trim()
-            : 'My demon intel hit a brief static wave. Give me a second and ask again.'
+            : 'My intel hit a brief static wave. Give me a second and ask again.'
         const mood: MascotMood =
-          data?.mood === 'tea' || data?.mood === 'thinking' || data?.mood === 'pout' || data?.mood === 'idle'
+          data?.mood === 'tea' || data?.mood === 'thinking' || data?.mood === 'sit' || data?.mood === 'idle'
             ? data.mood
             : 'idle'
 
@@ -265,21 +275,21 @@ export default function MascotDrawer({
           id: `a-${Date.now()}`,
           role: 'assistant',
           content: replyText,
+          sections: Array.isArray(data?.sections) ? data.sections : [],
           mood,
           sources: Array.isArray(data?.sources) ? data.sources : [],
           timestamp: Date.now(),
         }
         setMessages((prev) => [...prev, botMsg])
       } catch {
-        onMoodChange('pout')
+        onMoodChange('sit')
         setMessages((prev) => [
           ...prev,
           {
             id: `a-${Date.now()}`,
             role: 'assistant',
-            content:
-              'Connection slipped while grabbing your tea. Check your network and poke me again.',
-            mood: 'pout',
+            content: 'Connection slipped while grabbing your tea. Check your network and poke me again.',
+            mood: 'sit',
             timestamp: Date.now(),
           },
         ])
@@ -295,59 +305,79 @@ export default function MascotDrawer({
     const list: string[] = []
     if (title) {
       list.push(`Any fresh tea or cast buzz around ${title}?`)
-      list.push(`Spoiler-free verdict: is ${title} worth sticking with?`)
+      list.push(`Spoiler-free check: is ${title} worth finishing?`)
     } else {
       list.push('Spill today’s hottest K-Drama & C-Drama tea')
       if (context.watchlistTitles.length > 0) {
         list.push('Pick my next binge from my Watchlist based on vibes')
       } else {
-        list.push('Best currently airing K-Dramas everyone is buzzing about?')
+        list.push('Best currently airing K-Dramas everyone is watching?')
       }
     }
-    list.push('Any new Chinese drama melons or Weibo heat right now?')
+    list.push('Any new Chinese drama melons or Weibo buzz right now?')
     list.push('Latest confirmed Netflix / tvN drama casting news?')
     return list
   }, [context.currentDrama?.title, context.watchlistTitles.length])
 
   const filteredHotItems = useMemo(() => {
     if (hotFilter === 'All') return hotItems
-    return hotItems.filter((item) => item.category === hotFilter)
+    if (hotFilter === 'Melons') return hotItems.filter((item) => item.badge === 'MELON' || item.category === 'Melon / Rumor')
+    return hotItems.filter((item) => item.region === hotFilter)
   }, [hotItems, hotFilter])
 
-  const activeSpriteMood: MascotMood = sending
-    ? 'thinking'
-    : activeTab === 'tea'
-      ? 'tea'
-      : currentMood
+  const headerSubtitle = sending
+    ? 'Checking live wire…'
+    : context.currentDrama?.title
+      ? `Eyeing ${context.currentDrama.title}`
+      : currentMood === 'tea'
+        ? 'Spilling fresh tea'
+        : roamEnabled
+          ? 'Roaming mode'
+          : 'Parked on deck'
 
   return (
     <div
       role="dialog"
-      aria-label="Gu-won Drama Companion"
-      className="pointer-events-auto w-[380px] h-[540px] max-h-[calc(100vh-128px)] rounded-[24px] bg-[#111115]/94 backdrop-blur-2xl border border-white/[0.09] shadow-[0_28px_80px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.07)] flex flex-col overflow-hidden origin-bottom-right mascot-drawer-enter"
+      aria-label="Jeong Gu-won Drama Companion"
+      className="pointer-events-auto relative w-[388px] h-[min(520px,calc(100vh-165px))] rounded-[26px] bg-[#0f0f14]/95 backdrop-blur-2xl border border-white/[0.1] shadow-[0_28px_80px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col overflow-hidden origin-bottom-right mascot-drawer-enter"
     >
+      {/* Warm My Demon Crimson-Amber Corner Ambient Glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_55%_at_12%_0%,rgba(225,29,72,0.18),rgba(245,158,11,0.08)_45%,transparent_75%)]"
+      />
+
       {/* Header */}
-      <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-white/[0.04] border border-white/[0.08] flex items-center justify-center shrink-0 overflow-hidden">
-            <MascotSprite mood={activeSpriteMood} className="w-9 h-9" />
+      <div className="relative z-10 px-4 pt-3.5 pb-3 flex items-center justify-between gap-2 border-b border-white/[0.07]">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-2xl overflow-hidden ring-1 ring-rose-400/35 bg-[#1a131c] shrink-0 shadow-[0_4px_14px_rgba(225,29,72,0.2)]">
+            <MascotSprite pose="avatar" className="w-full h-full object-cover" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h2 className="text-[14px] font-semibold tracking-tight text-white">Gu-won</h2>
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+              <h2 className="text-[14.5px] font-semibold tracking-tight text-white">Jeong Gu-won</h2>
+              <span className="w-1.5 h-1.5 rounded-full bg-gradient-to-r from-rose-400 to-amber-300 shrink-0" />
             </div>
-            <p className="text-[11px] text-white/45 truncate">
-              {sending
-                ? MOOD_STATUS.thinking
-                : context.currentDrama?.title
-                  ? `Eyeing ${context.currentDrama.title}`
-                  : MOOD_STATUS[activeSpriteMood]}
-            </p>
+            <p className="text-[11px] text-white/50 truncate">{headerSubtitle}</p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleRoam}
+            title={roamEnabled ? 'Park Gu-won in place' : 'Let Gu-won roam'}
+            aria-label={roamEnabled ? 'Park mascot' : 'Let mascot roam'}
+            className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-medium transition active:scale-[0.95] cursor-pointer border ${
+              roamEnabled
+                ? 'bg-rose-500/15 border-rose-400/30 text-rose-200 hover:bg-rose-500/22'
+                : 'bg-white/[0.06] border-white/[0.08] text-white/65 hover:text-white hover:bg-white/[0.1]'
+            }`}
+          >
+            {roamEnabled ? <Footprints className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+            <span>{roamEnabled ? 'Roam' : 'Park'}</span>
+          </button>
+
           {activeTab === 'ask' && messages.length > 0 && (
             <button
               type="button"
@@ -362,6 +392,7 @@ export default function MascotDrawer({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
+
           {activeTab === 'tea' && (
             <button
               type="button"
@@ -374,21 +405,23 @@ export default function MascotDrawer({
               <RefreshCw className={`w-3.5 h-3.5 ${hotLoading ? 'animate-spin' : ''}`} />
             </button>
           )}
+
           <button
             type="button"
-            onClick={onMinimizeToEdge}
-            title="Tuck Gu-won to edge"
-            aria-label="Minimize Gu-won to edge tab"
+            onClick={onHideMascot}
+            title="Hide Gu-won"
+            aria-label="Hide Gu-won"
             className="w-7 h-7 rounded-full bg-white/[0.05] hover:bg-white/[0.11] text-white/55 hover:text-white flex items-center justify-center transition active:scale-[0.94] cursor-pointer"
           >
-            <Minus className="w-3.5 h-3.5" />
+            <EyeOff className="w-3.5 h-3.5" />
           </button>
+
           <button
             type="button"
             onClick={onClose}
             title="Close drawer"
             aria-label="Close Gu-won drawer"
-            className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/65 hover:text-white flex items-center justify-center transition active:scale-[0.94] cursor-pointer"
+            className="w-7 h-7 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-white/70 hover:text-white flex items-center justify-center transition active:scale-[0.94] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -396,7 +429,7 @@ export default function MascotDrawer({
       </div>
 
       {/* Editorial Tab Switcher */}
-      <div className="px-4 flex items-center gap-6 border-b border-white/[0.06] bg-white/[0.015]">
+      <div className="relative z-10 px-4 flex items-center gap-6 border-b border-white/[0.06] bg-white/[0.015]">
         <button
           type="button"
           onClick={() => onTabChange('ask')}
@@ -406,7 +439,7 @@ export default function MascotDrawer({
         >
           Ask
           {activeTab === 'ask' && (
-            <span className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-rose-400" />
+            <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-rose-400 to-amber-300" />
           )}
         </button>
 
@@ -419,12 +452,12 @@ export default function MascotDrawer({
         >
           Hot Tea
           {hotItems.length > 0 && (
-            <span className="text-[11px] font-medium tabular-nums text-white/40">
+            <span className="text-[11px] font-medium tabular-nums text-amber-300/75">
               {hotItems.length}
             </span>
           )}
           {activeTab === 'tea' && (
-            <span className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-rose-400" />
+            <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-rose-400 to-amber-300" />
           )}
         </button>
       </div>
@@ -432,23 +465,23 @@ export default function MascotDrawer({
       {/* Body */}
       {activeTab === 'ask' ? (
         <>
-          <div ref={scrollRef} className="mascot-scroll flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
+          <div ref={scrollRef} className="mascot-scroll relative z-10 flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
             {messages.length === 0 ? (
               <div className="space-y-4">
-                <div className="rounded-2xl bg-white/[0.035] border border-white/[0.06] p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-rose-300/90">
-                    <Sparkles className="w-3 h-3" />
-                    Demon Dispatch
+                <div className="rounded-2xl bg-gradient-to-br from-rose-500/[0.1] via-white/[0.03] to-amber-500/[0.07] border border-white/[0.08] p-3.5 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-rose-300">
+                    <Sparkles className="w-3 h-3 text-amber-300" />
+                    My Demon Insider
                   </div>
-                  <p className="text-[13px] leading-relaxed text-white/85">
+                  <p className="text-[13px] leading-relaxed text-white/88">
                     {context.currentDrama?.title
-                      ? `Oh, inspecting ${context.currentDrama.title}? Pour an Iced Americano and ask me about the cast buzz, confirmed news, or unverified melons.`
-                      : `You have ${context.watchingTitles.length} airing on deck, ${context.watchlistTitles.length} queued, and ${context.finishedCount} finished. Want fresh K-Drama tea or a Watchlist verdict?`}
+                      ? `Oh, inspecting ${context.currentDrama.title}? Pour an Iced Americano and ask me about cast chemistry, verified press news, or unconfirmed set rumors.`
+                      : `You have ${context.watchingTitles.length} airing on deck, ${context.watchlistTitles.length} queued, and ${context.finishedCount} finished. Ready for fresh K-Drama tea or a Watchlist verdict?`}
                   </p>
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/35 px-0.5">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-white/38 px-0.5">
                     Quick Sparks
                   </p>
                   <div className="flex flex-col gap-1.5">
@@ -457,10 +490,10 @@ export default function MascotDrawer({
                         key={prompt}
                         type="button"
                         onClick={() => sendMessage(prompt)}
-                        className="group flex items-center justify-between gap-2 w-full text-left rounded-xl bg-white/[0.045] hover:bg-white/[0.08] border border-white/[0.06] px-3 py-2.5 text-[12.5px] text-white/82 hover:text-white transition active:scale-[0.985] cursor-pointer"
+                        className="group flex items-center justify-between gap-2 w-full text-left rounded-xl bg-white/[0.045] hover:bg-gradient-to-r hover:from-rose-500/[0.12] hover:to-amber-500/[0.06] border border-white/[0.07] hover:border-rose-400/25 px-3 py-2.5 text-[12.5px] text-white/85 hover:text-white transition active:scale-[0.985] cursor-pointer"
                       >
                         <span className="line-clamp-1">{prompt}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-white/35 group-hover:text-white/75 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                        <ArrowUpRight className="w-3.5 h-3.5 text-rose-300/60 group-hover:text-amber-300 shrink-0 transition-transform group-hover:translate-x-0.5" />
                       </button>
                     ))}
                   </div>
@@ -473,12 +506,54 @@ export default function MascotDrawer({
                   className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                 >
                   {msg.role === 'user' ? (
-                    <div className="max-w-[85%] rounded-2xl rounded-br-md bg-white/[0.11] text-white px-3.5 py-2.5 text-[13px] leading-relaxed select-text">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-gradient-to-br from-rose-500/25 to-amber-500/15 border border-rose-400/20 text-white px-3.5 py-2.5 text-[13px] leading-relaxed select-text">
                       {msg.content}
                     </div>
                   ) : (
-                    <div className="max-w-[94%] rounded-2xl rounded-bl-md bg-white/[0.04] border border-white/[0.06] px-3.5 py-2.5 space-y-2.5">
-                      <FormattedReply text={msg.content} />
+                    <div className="max-w-[96%] rounded-2xl rounded-bl-sm bg-white/[0.04] border border-white/[0.07] px-3.5 py-3 space-y-3">
+                      <FormattedProse text={msg.content} />
+
+                      {msg.sections && msg.sections.length > 0 && (
+                        <div className="space-y-2.5 pt-0.5">
+                          {msg.sections.map((sec, sIdx) => {
+                            const isMelon = sec.type === 'melon'
+                            return (
+                              <div
+                                key={sIdx}
+                                className={`border-l-2 pl-3 py-0.5 space-y-0.5 ${
+                                  isMelon
+                                    ? 'border-amber-400/80'
+                                    : 'border-emerald-400/80'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      isMelon ? 'bg-amber-400' : 'bg-emerald-400'
+                                    }`}
+                                  />
+                                  <span
+                                    className={`text-[10.5px] font-semibold uppercase tracking-[0.06em] ${
+                                      isMelon ? 'text-amber-300' : 'text-emerald-300'
+                                    }`}
+                                  >
+                                    {isMelon ? 'Melon / Rumor' : 'Confirmed'}
+                                  </span>
+                                  {sec.heading && (
+                                    <span className="text-[11px] font-medium text-white/55 truncate">
+                                      · {sec.heading}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[12.5px] leading-relaxed text-white/85 select-text">
+                                  {renderCleanInlineText(sec.text)}
+                                </p>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+
                       {msg.sources && msg.sources.length > 0 && (
                         <div className="pt-2 border-t border-white/[0.06] flex flex-wrap gap-1.5">
                           {msg.sources.map((src, idx) => (
@@ -488,17 +563,19 @@ export default function MascotDrawer({
                               target="_blank"
                               rel="noopener noreferrer"
                               title={src.title}
-                              className="inline-flex items-center gap-1 max-w-full rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.07] px-2 py-1 text-[10.5px] text-white/70 hover:text-white transition"
+                              className={`inline-flex items-center gap-1.5 max-w-full rounded-lg px-2 py-1 text-[10.5px] font-medium transition border ${
+                                src.badge === 'MELON'
+                                  ? 'bg-amber-500/[0.1] hover:bg-amber-500/[0.18] border-amber-400/20 text-amber-200/90'
+                                  : 'bg-emerald-500/[0.08] hover:bg-emerald-500/[0.16] border-emerald-400/20 text-emerald-200/90'
+                              }`}
                             >
-                              {src.badge && (
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                    src.badge === 'OFFICIAL' ? 'bg-emerald-400' : 'bg-amber-400'
-                                  }`}
-                                />
-                              )}
-                              <span className="truncate max-w-[165px]">{src.source || src.title}</span>
-                              <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-60" />
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  src.badge === 'MELON' ? 'bg-amber-400' : 'bg-emerald-400'
+                                }`}
+                              />
+                              <span className="truncate max-w-[155px]">{src.source || src.title}</span>
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-65" />
                             </a>
                           ))}
                         </div>
@@ -509,15 +586,19 @@ export default function MascotDrawer({
               ))
             )}
 
+            {/* Inline animated status next to Gu-won's thinking mini-avatar */}
             {sending && (
-              <div className="flex items-start">
-                <div className="rounded-2xl rounded-bl-md bg-white/[0.04] border border-white/[0.06] px-3.5 py-2.5 inline-flex items-center gap-2 text-[12px] text-white/60">
+              <div className="flex items-center gap-2.5 px-1 py-1">
+                <div className="w-7 h-7 rounded-full overflow-hidden bg-rose-500/15 ring-1 ring-rose-400/30 flex items-center justify-center shrink-0">
+                  <MascotSprite pose="thinking" className="w-full h-full object-cover object-top scale-150 translate-y-1.5" />
+                </div>
+                <div className="flex items-center gap-2 text-[12px] text-white/60">
                   <span className="inline-flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400/80 animate-pulse" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400/60 animate-pulse [animation-delay:150ms]" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400/40 animate-pulse [animation-delay:300ms]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-bounce [animation-duration:900ms]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-bounce [animation-duration:900ms] [animation-delay:150ms]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-bounce [animation-duration:900ms] [animation-delay:300ms]" />
                   </span>
-                  <span>Checking K/C-ent dispatches...</span>
+                  <span className="text-white/65">Scanning K/C-ent dispatches…</span>
                 </div>
               </div>
             )}
@@ -529,9 +610,9 @@ export default function MascotDrawer({
               e.preventDefault()
               sendMessage()
             }}
-            className="p-3 border-t border-white/[0.06] bg-black/25"
+            className="relative z-10 p-3 border-t border-white/[0.06] bg-black/30"
           >
-            <div className="flex items-center gap-2 rounded-xl bg-white/[0.05] border border-white/[0.08] focus-within:border-white/25 px-3 py-1.5 transition-colors">
+            <div className="flex items-center gap-2 rounded-xl bg-white/[0.05] border border-white/[0.08] focus-within:border-rose-400/35 px-3 py-1.5 transition-colors">
               <input
                 ref={inputRef}
                 type="text"
@@ -539,8 +620,8 @@ export default function MascotDrawer({
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
                   context.currentDrama?.title
-                    ? `Ask tea on ${context.currentDrama.title}...`
-                    : 'Ask rumors, casting, recs...'
+                    ? `Ask tea on ${context.currentDrama.title}…`
+                    : 'Ask rumors, casting, recs…'
                 }
                 disabled={sending}
                 className="flex-1 bg-transparent text-[13px] text-white placeholder:text-white/35 focus:outline-none"
@@ -549,125 +630,140 @@ export default function MascotDrawer({
                 type="submit"
                 disabled={!input.trim() || sending}
                 aria-label="Send message to Gu-won"
-                className="w-7 h-7 rounded-lg bg-white text-black hover:bg-white/90 disabled:opacity-30 flex items-center justify-center shrink-0 transition active:scale-[0.94] cursor-pointer disabled:cursor-default"
+                className="w-7 h-7 rounded-lg bg-gradient-to-br from-rose-500 to-amber-500 text-white hover:brightness-110 disabled:opacity-30 disabled:grayscale flex items-center justify-center shrink-0 transition active:scale-[0.94] cursor-pointer disabled:cursor-default shadow-[0_3px_12px_rgba(244,63,94,0.35)]"
               >
-                <ArrowUp className="w-3.5 h-3.5 stroke-[2.2]" />
+                <ArrowUp className="w-3.5 h-3.5 stroke-[2.3]" />
               </button>
             </div>
           </form>
         </>
       ) : (
-        /* Hot Tea Feed Tab */
-        <div className="flex-1 flex flex-col min-h-0">
-          {/* Category Filter Bar */}
-          <div className="px-4 py-2.5 flex items-center justify-between gap-2 border-b border-white/[0.05]">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {(['All', 'K-Drama', 'C-Drama', 'Cast Buzz'] as const).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setHotFilter(cat)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
-                    hotFilter === cat
-                      ? 'bg-white/[0.12] text-white'
-                      : 'text-white/50 hover:text-white/80 hover:bg-white/[0.05]'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            {hotUpdatedAt && (
-              <span className="text-[10px] text-white/30 tabular-nums shrink-0">
-                Live
-              </span>
-            )}
+        /* Hot Tea Tab */
+        <div className="relative z-10 flex-1 flex flex-col min-h-0">
+          {/* Vibrant Filter Pills */}
+          <div className="px-4 py-2.5 flex items-center gap-1.5 border-b border-white/[0.06] overflow-x-auto no-scrollbar">
+            {([
+              { id: 'All', activeCls: 'bg-gradient-to-r from-rose-500/25 to-amber-500/20 text-white ring-1 ring-rose-400/30' },
+              { id: 'K-Drama', activeCls: 'bg-[#FB7185]/20 text-[#FDA4AF] ring-1 ring-[#FB7185]/35' },
+              { id: 'C-Drama', activeCls: 'bg-[#FBBF24]/20 text-[#FDE68A] ring-1 ring-[#FBBF24]/35' },
+              { id: 'Melons', activeCls: 'bg-[#C084FC]/20 text-[#D8B4FE] ring-1 ring-[#C084FC]/35' },
+            ] as const).map(({ id, activeCls }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setHotFilter(id)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
+                  hotFilter === id
+                    ? activeCls
+                    : 'text-white/50 hover:text-white/85 hover:bg-white/[0.05]'
+                }`}
+              >
+                {id}
+              </button>
+            ))}
           </div>
 
-          {/* Scrollable Cards */}
-          <div className="mascot-scroll flex-1 overflow-y-auto px-3.5 py-3 space-y-2">
+          {/* Hairline-divided Rich Rows */}
+          <div className="mascot-scroll flex-1 overflow-y-auto divide-y divide-white/[0.06]">
             {hotLoading && hotItems.length === 0 ? (
               Array.from({ length: 4 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="rounded-xl bg-white/[0.03] border border-white/[0.05] p-3 space-y-2 animate-pulse"
-                >
-                  <div className="h-3 w-28 rounded bg-white/[0.07]" />
-                  <div className="h-3.5 w-full rounded bg-white/[0.07]" />
-                  <div className="h-3.5 w-3/4 rounded bg-white/[0.05]" />
+                <div key={i} className="px-4 py-3 flex items-center gap-3 animate-pulse">
+                  <div className="w-16 h-16 rounded-xl bg-white/[0.07] shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3 w-28 rounded bg-white/[0.07]" />
+                    <div className="h-3.5 w-full rounded bg-white/[0.07]" />
+                    <div className="h-3 w-1/2 rounded bg-white/[0.05]" />
+                  </div>
                 </div>
               ))
             ) : filteredHotItems.length === 0 ? (
-              <div className="py-12 text-center space-y-2">
+              <div className="py-12 text-center space-y-2 px-4">
                 <p className="text-[13px] text-white/60">No dispatches in this category right now.</p>
                 <button
                   type="button"
                   onClick={() => loadHotTea(true)}
-                  className="text-[12px] text-rose-300 hover:text-rose-200 underline underline-offset-4 cursor-pointer"
+                  className="text-[12px] text-rose-300 hover:text-amber-300 underline underline-offset-4 cursor-pointer"
                 >
                   Refresh feeds
                 </button>
               </div>
             ) : (
-              filteredHotItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-xl bg-white/[0.035] hover:bg-white/[0.06] border border-white/[0.06] p-3 transition-colors space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-semibold tracking-wide uppercase border ${
-                          item.badge === 'OFFICIAL'
-                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
-                            : 'bg-amber-500/15 text-amber-300 border-amber-500/25'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                      <span className="text-[10.5px] font-medium text-white/45 truncate">
-                        {item.category}
-                      </span>
+              filteredHotItems.map((item) => {
+                const chipClass =
+                  item.category === 'Melon / Rumor'
+                    ? 'bg-[#C084FC]/14 text-[#D8B4FE]'
+                    : item.region === 'C-Drama'
+                      ? 'bg-[#FBBF24]/14 text-[#FCD34D]'
+                      : 'bg-[#FB7185]/14 text-[#FDA4AF]'
+
+                const isMelon = item.badge === 'MELON'
+
+                return (
+                  <div
+                    key={item.id}
+                    className="group px-4 py-3 hover:bg-white/[0.035] transition-colors flex items-start gap-3"
+                  >
+                    <StoryThumbnail item={item} />
+
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wide ${chipClass}`}
+                        >
+                          {item.category}
+                        </span>
+
+                        <div className="flex items-center gap-1.5 text-[10.5px] text-white/45 shrink-0">
+                          <span className="inline-flex items-center gap-1">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isMelon ? 'bg-[#C084FC]' : 'bg-emerald-400'
+                              }`}
+                            />
+                            <span className={isMelon ? 'text-purple-200/80' : 'text-emerald-200/80'}>
+                              {isMelon ? 'Rumor' : 'Official'}
+                            </span>
+                          </span>
+                          <span className="text-white/25">·</span>
+                          <span className="tabular-nums text-white/40">{item.relativeTime}</span>
+                        </div>
+                      </div>
+
+                      <p className="text-[12.5px] font-medium leading-snug text-white/95 line-clamp-2 select-text">
+                        {item.title}
+                      </p>
+
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] text-white/45 hover:text-white/85 transition truncate max-w-[140px]"
+                        >
+                          <span className="truncate">{item.source}</span>
+                          <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendMessage(`Spill the tea on "${shortenTitle(item.title)}"`, {
+                              title: item.title,
+                              source: item.source,
+                              url: item.url,
+                              category: item.category,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold bg-gradient-to-r from-rose-300 to-amber-200 bg-clip-text text-transparent hover:brightness-110 transition active:scale-[0.96] cursor-pointer shrink-0"
+                        >
+                          <span>Spill details</span>
+                          <ArrowUpRight className="w-3 h-3 text-amber-300" />
+                        </button>
+                      </div>
                     </div>
-                    <span className="text-[10.5px] text-white/35 tabular-nums shrink-0">
-                      {item.relativeTime}
-                    </span>
                   </div>
-
-                  <p className="text-[12.5px] font-medium leading-snug text-white/92 select-text">
-                    {item.title}
-                  </p>
-
-                  {item.summary && !item.summary.endsWith(' report') && (
-                    <p className="text-[11px] text-white/45 line-clamp-1">{item.summary}</p>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-white/45 hover:text-white/80 transition truncate max-w-[175px]"
-                    >
-                      <span className="truncate">{item.source}</span>
-                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                    </a>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sendMessage(
-                          `Spill the full tea and background on this story: "${item.title}" (${item.source}) — separate [OFFICIAL] facts from [MELON / RUMOR] speculation.`
-                        )
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-300 hover:text-rose-200 transition active:scale-[0.96] cursor-pointer shrink-0"
-                    >
-                      <span>Spill details</span>
-                      <ArrowUpRight className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              ))
+                )
+              })
             )}
           </div>
         </div>
