@@ -13,7 +13,6 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
-import MascotSprite from './MascotSprite'
 import type {
   ChatMessage,
   HotTeaItem,
@@ -339,7 +338,7 @@ export default function MascotDrawer({
     <div
       role="dialog"
       aria-label="Jeong Gu-won Drama Companion"
-      className="pointer-events-auto relative w-[388px] h-[min(520px,calc(100vh-165px))] rounded-[26px] bg-[#0f0f14]/95 backdrop-blur-2xl border border-white/[0.1] shadow-[0_28px_80px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col overflow-hidden origin-bottom-right mascot-drawer-enter"
+      className="pointer-events-auto relative w-[388px] h-[min(540px,calc(100vh-110px))] rounded-[26px] bg-[#0f0f14]/95 backdrop-blur-2xl border border-white/[0.1] shadow-[0_28px_80px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col overflow-hidden origin-bottom-right mascot-drawer-enter"
     >
       {/* Warm My Demon Crimson-Amber Corner Ambient Glow */}
       <div
@@ -351,7 +350,12 @@ export default function MascotDrawer({
       <div className="relative z-10 px-4 pt-3.5 pb-3 flex items-center justify-between gap-2 border-b border-white/[0.07]">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl overflow-hidden ring-1 ring-rose-400/35 bg-[#1a131c] shrink-0 shadow-[0_4px_14px_rgba(225,29,72,0.2)]">
-            <MascotSprite pose="avatar" className="w-full h-full object-cover" />
+            <img
+              src="/mascot/guwon-avatar.webp"
+              alt="Jeong Gu-won"
+              className="w-full h-full object-cover select-none"
+              draggable={false}
+            />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -586,11 +590,16 @@ export default function MascotDrawer({
               ))
             )}
 
-            {/* Inline animated status next to Gu-won's thinking mini-avatar */}
+            {/* Inline animated status next to Gu-won's portrait avatar */}
             {sending && (
               <div className="flex items-center gap-2.5 px-1 py-1">
-                <div className="w-7 h-7 rounded-full overflow-hidden bg-rose-500/15 ring-1 ring-rose-400/30 flex items-center justify-center shrink-0">
-                  <MascotSprite pose="thinking" className="w-full h-full object-cover object-top scale-150 translate-y-1.5" />
+                <div className="w-7 h-7 rounded-full overflow-hidden bg-rose-500/15 ring-1 ring-rose-400/35 flex items-center justify-center shrink-0">
+                  <img
+                    src="/mascot/guwon-avatar.webp"
+                    alt=""
+                    className="w-full h-full object-cover select-none"
+                    draggable={false}
+                  />
                 </div>
                 <div className="flex items-center gap-2 text-[12px] text-white/60">
                   <span className="inline-flex items-center gap-1">

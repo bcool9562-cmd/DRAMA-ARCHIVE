@@ -1,5 +1,5 @@
 export type MascotMood = 'idle' | 'tea' | 'thinking' | 'sit'
-export type MascotPose = MascotMood | 'walk1' | 'walk2' | 'avatar'
+export type GuwonAnimState = 'Idle' | 'Walk' | 'Idle Talking'
 
 export type MascotBadge = 'OFFICIAL' | 'MELON'
 export type MascotCategory = 'K-Drama' | 'C-Drama' | 'Melon / Rumor'

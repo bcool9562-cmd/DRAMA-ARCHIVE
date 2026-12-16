@@ -1,18 +1,24 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import MascotDrawer from './MascotDrawer'
-import MascotSprite, { preloadMascotSprites } from './MascotSprite'
-import type { MascotArchiveContext, MascotMood, MascotPose } from './types'
+import type { GuwonAnimState, MascotArchiveContext, MascotMood } from './types'
 
-const PREFS_STORAGE_KEY = 'scenova_mascot_prefs_v2'
+const LazyGuwon3DCanvas = dynamic(() => import('./Guwon3DCanvas'), {
+  ssr: false,
+  loading: () => null,
+})
+
+const PREFS_STORAGE_KEY = 'scenova_mascot_prefs_v3'
+const CANVAS_W = 180
 
 const CHATTY_QUIPS = [
   'Fresh Weibo melon just dropped…',
   'Still queueing romance dramas?',
   'Iced Americano break.',
-  'Any drama Worthy of a demon?',
+  'Any drama worthy of a demon?',
   'Casting rumors are swirling today.',
 ]
 
@@ -52,15 +58,17 @@ export default function MascotDock({ context }: MascotDockProps) {
     }
   })
 
-  // Autonomous roaming state
-  const [roamPose, setRoamPose] = useState<MascotPose>('idle')
-  const [facingLeft, setFacingLeft] = useState(false)
-  const [walkBob, setWalkBob] = useState(false)
+  // Autonomous roaming animation state (never mutated in 60fps useFrame)
+  const [roamAnim, setRoamAnim] = useState<GuwonAnimState>('Idle')
   const [autoBubble, setAutoBubble] = useState<string | null>(null)
 
   const walkerRef = useRef<HTMLDivElement>(null)
-  const posXRef = useRef<number>(typeof window !== 'undefined' ? Math.max(48, window.innerWidth - 156) : 1180)
+  const posXRef = useRef<number>(typeof window !== 'undefined' ? Math.max(40, window.innerWidth - 210) : 1180)
+  const preOpenPosXRef = useRef<number | null>(null)
   const dirRef = useRef<-1 | 1>(-1)
+  const targetYawRef = useRef<number>(0)
+  const pointerNormRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
+
   const dragStateRef = useRef<{
     active: boolean
     moved: boolean
@@ -68,22 +76,21 @@ export default function MascotDock({ context }: MascotDockProps) {
     startPosX: number
   }>({ active: false, moved: false, startClientX: 0, startPosX: 0 })
 
-  // Preload all 7 sprites & quietly warm Hot Tea feed on desktop mount only
+  // Restore saved X & silently warm Hot Tea cache
   useEffect(() => {
-    preloadMascotSprites()
     try {
       const raw = localStorage.getItem(PREFS_STORAGE_KEY)
       const savedX = raw ? JSON.parse(raw)?.posX : null
       if (typeof savedX === 'number' && Number.isFinite(savedX)) {
-        posXRef.current = Math.max(32, Math.min(window.innerWidth - 120, savedX))
+        posXRef.current = Math.max(20, Math.min(window.innerWidth - CANVAS_W - 12, savedX))
       } else {
-        posXRef.current = Math.max(48, window.innerWidth - 156)
+        posXRef.current = Math.max(40, window.innerWidth - CANVAS_W - 24)
       }
       if (walkerRef.current) {
         walkerRef.current.style.transform = `translate3d(${posXRef.current}px, 0, 0)`
       }
     } catch {
-      // Ignore parse errors
+      // Ignore storage parse error
     }
 
     const warmTimer = window.setTimeout(() => {
@@ -112,7 +119,6 @@ export default function MascotDock({ context }: MascotDockProps) {
     return () => window.clearTimeout(warmTimer)
   }, [])
 
-  // Persist user preferences in localStorage only
   const savePrefs = useCallback(
     (overrides?: { roam?: boolean; hidden?: boolean; posX?: number }) => {
       try {
@@ -135,7 +141,21 @@ export default function MascotDock({ context }: MascotDockProps) {
     savePrefs()
   }, [savePrefs])
 
-  // Track tab visibility & reduced motion preference
+  // Track pointer normalized to Gu-won's center for subtle head look-tracking
+  useEffect(() => {
+    const onPointerMoveWindow = (e: MouseEvent) => {
+      const charCenterX = posXRef.current + CANVAS_W / 2
+      const charHeadY = window.innerHeight - 175
+      pointerNormRef.current = {
+        x: Math.max(-1, Math.min(1, (e.clientX - charCenterX) / 420)),
+        y: Math.max(-1, Math.min(1, (e.clientY - charHeadY) / 320)),
+      }
+    }
+    window.addEventListener('mousemove', onPointerMoveWindow, { passive: true })
+    return () => window.removeEventListener('mousemove', onPointerMoveWindow)
+  }, [])
+
+  // Tab visibility, reduced-motion, and viewport resize clamping
   useEffect(() => {
     const syncVisibility = () => setIsTabHidden(document.visibilityState === 'hidden')
     syncVisibility()
@@ -147,7 +167,8 @@ export default function MascotDock({ context }: MascotDockProps) {
     rm.addEventListener('change', syncRm)
 
     const onResize = () => {
-      const clamped = Math.max(32, Math.min(window.innerWidth - 120, posXRef.current))
+      const maxX = Math.max(40, window.innerWidth - CANVAS_W - 16)
+      const clamped = Math.max(16, Math.min(maxX, posXRef.current))
       posXRef.current = clamped
       if (walkerRef.current) {
         walkerRef.current.style.transform = `translate3d(${clamped}px, 0, 0)`
@@ -162,7 +183,38 @@ export default function MascotDock({ context }: MascotDockProps) {
     }
   }, [])
 
-  // Autonomous GPU-transform Roaming Loop (pauses cleanly when hovered/dragging/open/hidden/parked)
+  // Smoothly park beside the open drawer when drawer toggles open, keeping one WebGL Canvas alive
+  useEffect(() => {
+    if (!walkerRef.current) return
+    if (isOpen) {
+      if (preOpenPosXRef.current === null) {
+        preOpenPosXRef.current = posXRef.current
+      }
+      // Position Gu-won cleanly beside the 388px drawer (`right-6` -> starts at innerWidth - 412)
+      const besideDrawerX = Math.max(16, window.innerWidth - 424 - CANVAS_W)
+      posXRef.current = besideDrawerX
+      walkerRef.current.style.transition = 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)'
+      walkerRef.current.style.transform = `translate3d(${besideDrawerX}px, 0, 0)`
+      targetYawRef.current = 0
+    } else {
+      walkerRef.current.style.transition = ''
+      if (preOpenPosXRef.current !== null) {
+        const clamped = Math.max(20, Math.min(window.innerWidth - CANVAS_W - 16, preOpenPosXRef.current))
+        posXRef.current = clamped
+        walkerRef.current.style.transform = `translate3d(${clamped}px, 0, 0)`
+        preOpenPosXRef.current = null
+      }
+    }
+  }, [isOpen])
+
+  // Hover or parked state turns smoothly toward user
+  useEffect(() => {
+    if (isOpen || isHovered || !roamEnabled || isDragging) {
+      targetYawRef.current = 0
+    }
+  }, [isOpen, isHovered, roamEnabled, isDragging])
+
+  // Autonomous GPU-transform Roaming Loop (switches every 7–14s cleanly)
   useEffect(() => {
     if (
       !roamEnabled ||
@@ -179,29 +231,42 @@ export default function MascotDock({ context }: MascotDockProps) {
     let rafId = 0
     let lastTs = performance.now()
     let mode: 'walk' | 'pause' = 'walk'
-    let modeEndsAt = lastTs + 6800 + Math.random() * 4200
-    let lastStrideToggle = lastTs
-    let strideFrame = 0
+    let modeEndsAt = lastTs + 7200 + Math.random() * 5800
     let bubbleTimer: number | undefined
 
-    setRoamPose('walk1')
-    setFacingLeft(dirRef.current === -1)
+    setRoamAnim('Walk')
+    targetYawRef.current = dirRef.current === 1 ? Math.PI / 2.4 : -Math.PI / 2.4
 
-    const pickPausePose = () => {
-      const r = Math.random()
-      const pose: MascotPose = r < 0.4 ? 'idle' : r < 0.72 ? 'sit' : 'thinking'
-      setRoamPose(pose)
-      setWalkBob(false)
+    const enterPause = () => {
+      mode = 'pause'
+      modeEndsAt = performance.now() + 4200 + Math.random() * 2800
+      targetYawRef.current = 0
 
-      // Occasionally pop up a cheeky dismissible speech bubble
-      if (Math.random() < 0.55) {
+      const showBubble = Math.random() < 0.6
+      setRoamAnim(showBubble ? 'Idle Talking' : 'Idle')
+
+      if (showBubble) {
         const pool = context.currentDrama?.title
           ? [`Tea on ${context.currentDrama.title}?`, ...CHATTY_QUIPS]
           : CHATTY_QUIPS
         setAutoBubble(pool[Math.floor(Math.random() * pool.length)])
         if (bubbleTimer) window.clearTimeout(bubbleTimer)
-        bubbleTimer = window.setTimeout(() => setAutoBubble(null), 4200)
+        bubbleTimer = window.setTimeout(() => {
+          setAutoBubble(null)
+          setRoamAnim('Idle')
+        }, 4200)
       }
+    }
+
+    const enterWalk = () => {
+      mode = 'walk'
+      modeEndsAt = performance.now() + 7000 + Math.random() * 6800
+      if (Math.random() < 0.35) {
+        dirRef.current = dirRef.current === 1 ? -1 : 1
+      }
+      setAutoBubble(null)
+      setRoamAnim('Walk')
+      targetYawRef.current = dirRef.current === 1 ? Math.PI / 2.4 : -Math.PI / 2.4
     }
 
     const tick = (now: number) => {
@@ -209,48 +274,28 @@ export default function MascotDock({ context }: MascotDockProps) {
       lastTs = now
 
       if (now >= modeEndsAt) {
-        if (mode === 'walk') {
-          mode = 'pause'
-          modeEndsAt = now + 3500 + Math.random() * 2800
-          pickPausePose()
-        } else {
-          mode = 'walk'
-          modeEndsAt = now + 6200 + Math.random() * 5200
-          if (Math.random() < 0.35) {
-            dirRef.current = dirRef.current === 1 ? -1 : 1
-            setFacingLeft(dirRef.current === -1)
-          }
-          setAutoBubble(null)
-          strideFrame = 0
-          setRoamPose('walk1')
-        }
+        if (mode === 'walk') enterPause()
+        else enterWalk()
       }
 
       if (mode === 'walk') {
-        const minX = 36
-        const maxX = Math.max(180, window.innerWidth - 122)
+        const minX = 18
+        const maxX = Math.max(180, window.innerWidth - CANVAS_W - 18)
         let nextX = posXRef.current + dirRef.current * 44 * dt
 
         if (nextX <= minX) {
           nextX = minX
           dirRef.current = 1
-          setFacingLeft(false)
+          targetYawRef.current = Math.PI / 2.4
         } else if (nextX >= maxX) {
           nextX = maxX
           dirRef.current = -1
-          setFacingLeft(true)
+          targetYawRef.current = -Math.PI / 2.4
         }
 
         posXRef.current = nextX
         if (walkerRef.current) {
           walkerRef.current.style.transform = `translate3d(${nextX.toFixed(1)}px, 0, 0)`
-        }
-
-        if (now - lastStrideToggle >= 330) {
-          lastStrideToggle = now
-          strideFrame = (strideFrame + 1) % 2
-          setRoamPose(strideFrame === 0 ? 'walk1' : 'walk2')
-          setWalkBob(strideFrame === 1)
         }
       }
 
@@ -274,7 +319,7 @@ export default function MascotDock({ context }: MascotDockProps) {
   ])
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || isOpen) return
+    if (e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     dragStateRef.current = {
       active: true,
@@ -285,7 +330,7 @@ export default function MascotDock({ context }: MascotDockProps) {
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStateRef.current.active) return
+    if (!dragStateRef.current.active || isOpen) return
     const dx = e.clientX - dragStateRef.current.startClientX
     if (!dragStateRef.current.moved && Math.abs(dx) > 6) {
       dragStateRef.current.moved = true
@@ -293,9 +338,8 @@ export default function MascotDock({ context }: MascotDockProps) {
       setAutoBubble(null)
     }
     if (dragStateRef.current.moved) {
-      const clamped = Math.max(24, Math.min(window.innerWidth - 110, dragStateRef.current.startPosX + dx))
+      const clamped = Math.max(12, Math.min(window.innerWidth - CANVAS_W - 12, dragStateRef.current.startPosX + dx))
       if (Math.abs(clamped - posXRef.current) > 0.5) {
-        setFacingLeft(dx < 0)
         dirRef.current = dx < 0 ? -1 : 1
       }
       posXRef.current = clamped
@@ -310,7 +354,7 @@ export default function MascotDock({ context }: MascotDockProps) {
     try {
       e.currentTarget.releasePointerCapture(e.pointerId)
     } catch {
-      // Ignore if capture was released
+      // Ignore if capture already released
     }
     const wasDragged = dragStateRef.current.moved
     dragStateRef.current.active = false
@@ -321,23 +365,27 @@ export default function MascotDock({ context }: MascotDockProps) {
       savePrefs({ posX: posXRef.current })
     } else {
       setAutoBubble(null)
-      setIsOpen(true)
+      setIsOpen((prev) => !prev)
     }
   }
 
-  const displayedRoamPose: MascotPose = isDragging
-    ? 'idle'
-    : isHovered
-      ? 'tea'
-      : roamEnabled
-        ? roamPose
-        : 'idle'
+  const activeAnimState: GuwonAnimState = isOpen
+    ? mood === 'tea'
+      ? 'Idle Talking'
+      : 'Idle'
+    : isDragging
+      ? 'Idle'
+      : isHovered
+        ? 'Idle Talking'
+        : roamEnabled && !prefersReducedMotion
+          ? roamAnim
+          : 'Idle'
 
   const hoverBubbleText = context.currentDrama?.title
     ? `Tea on ${context.currentDrama.title}?`
     : 'Got fresh K-drama tea?'
 
-  const speechText = isHovered && !isDragging ? hoverBubbleText : autoBubble
+  const speechText = isOpen ? null : isHovered && !isDragging ? hoverBubbleText : autoBubble
   const dockZ = isOpen ? 'z-[160]' : context.currentDrama ? 'z-[150]' : 'z-[45]'
 
   return (
@@ -384,7 +432,7 @@ export default function MascotDock({ context }: MascotDockProps) {
         }
       `}</style>
 
-      {/* Hidden State: Sleek Bottom-Right Restore Pill */}
+      {/* Hidden State: Compact Restore Pill */}
       {isHidden && (
         <div className={`hidden lg:flex fixed bottom-6 right-6 ${dockZ}`}>
           <button
@@ -394,11 +442,16 @@ export default function MascotDock({ context }: MascotDockProps) {
               setIsOpen(true)
               savePrefs({ hidden: false })
             }}
-            aria-label="Show Jeong Gu-won drama companion"
+            aria-label="Show Jeong Gu-won 3D companion"
             className="group flex items-center gap-2 rounded-full bg-[#0f0f14]/94 backdrop-blur-xl border border-white/[0.12] pl-1.5 pr-3.5 py-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.7)] hover:border-rose-400/35 active:scale-[0.97] transition cursor-pointer"
           >
             <div className="w-6 h-6 rounded-full overflow-hidden ring-1 ring-rose-400/30 shrink-0">
-              <MascotSprite pose="avatar" className="w-full h-full object-cover" />
+              <img
+                src="/mascot/guwon-avatar.webp"
+                alt=""
+                className="w-full h-full object-cover select-none"
+                draggable={false}
+              />
             </div>
             <span className="text-[12px] font-medium text-white/85 group-hover:text-white tracking-tight">
               Gu-won
@@ -408,8 +461,8 @@ export default function MascotDock({ context }: MascotDockProps) {
         </div>
       )}
 
-      {/* Roaming / Parked Full-Body 3D Mascot along Bottom Edge (when drawer is closed) */}
-      {!isHidden && !isOpen && (
+      {/* Persistent Single Real-3D WebGL Character Stage (never remounted while visible) */}
+      {!isHidden && (
         <div
           ref={walkerRef}
           style={{ transform: `translate3d(${posXRef.current}px, 0, 0)` }}
@@ -419,15 +472,15 @@ export default function MascotDock({ context }: MascotDockProps) {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className={`hidden lg:flex fixed bottom-3 left-0 ${dockZ} flex-col items-center select-none touch-none group cursor-grab active:cursor-grabbing will-change-transform`}
+          className={`hidden lg:flex fixed bottom-2 left-0 ${dockZ} flex-col items-center select-none touch-none group will-change-transform ${
+            isOpen ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+          }`}
         >
-          {/* Floating Speech Bubble */}
+          {/* Cheeky Dismissible Speech Bubble / Hover Whisper */}
           {speechText && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className={`mascot-bubble-enter mb-2 max-w-[215px] rounded-2xl bg-[#111116]/95 backdrop-blur-xl border border-rose-400/25 px-3 py-1.5 shadow-[0_12px_30px_rgba(0,0,0,0.75)] flex items-center gap-1.5 ${
-                facingLeft ? 'self-end' : 'self-center'
-              }`}
+              className="mascot-bubble-enter -mb-2 z-20 max-w-[225px] rounded-2xl bg-[#111116]/95 backdrop-blur-xl border border-rose-400/25 px-3 py-1.5 shadow-[0_12px_30px_rgba(0,0,0,0.75)] flex items-center gap-1.5"
             >
               <button
                 type="button"
@@ -452,8 +505,8 @@ export default function MascotDock({ context }: MascotDockProps) {
             </div>
           )}
 
-          {/* Accessible Full-Body Mascot Button + Hover Hide + Ground Shadow */}
-          <div className="relative flex flex-col items-center">
+          {/* Subtle Hover Hide Control */}
+          {!isOpen && (
             <button
               type="button"
               onPointerDown={(e) => e.stopPropagation()}
@@ -464,86 +517,59 @@ export default function MascotDock({ context }: MascotDockProps) {
               }}
               aria-label="Hide Gu-won companion"
               title="Hide Gu-won"
-              className="absolute -top-1 -right-2 z-20 w-5 h-5 rounded-full bg-[#18181f] border border-white/[0.15] text-white/60 hover:text-white hover:bg-[#24242c] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity active:scale-[0.92] cursor-pointer shadow-md"
+              className="absolute top-9 right-3 z-20 w-5 h-5 rounded-full bg-[#18181f]/90 border border-white/[0.15] text-white/60 hover:text-white hover:bg-[#24242c] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity active:scale-[0.92] cursor-pointer shadow-md"
             >
               <X className="w-3 h-3" />
             </button>
+          )}
 
-            <button
-              type="button"
-              aria-label="Open Gu-won companion"
-              aria-expanded={false}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  setIsOpen(true)
-                }
-              }}
-              className="relative flex flex-col items-center focus:outline-none cursor-grab active:cursor-grabbing"
-            >
-              <div
-                style={{
-                  transform: walkBob ? 'translate3d(0, -2.5px, 0)' : 'translate3d(0, 0, 0)',
-                }}
-                className="transition-transform duration-150 ease-out"
-              >
-                <MascotSprite
-                  pose={displayedRoamPose}
-                  flipX={facingLeft && displayedRoamPose !== 'tea'}
-                  className="h-[128px] w-auto drop-shadow-[0_10px_24px_rgba(0,0,0,0.85)] drop-shadow-[0_0_16px_rgba(225,29,72,0.16)]"
-                />
-              </div>
-
-              {/* Grounded Elliptical Floor Shadow */}
-              <div
-                aria-hidden="true"
-                className="w-14 h-2.5 -mt-1.5 rounded-full bg-black/65 blur-sm pointer-events-none"
-              />
-            </button>
+          {/* Interactive Click Wrapper Around 180x240 Three.js Canvas */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Toggle Jeong Gu-won companion drawer"
+            aria-expanded={isOpen}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                setIsOpen((v) => !v)
+              }
+            }}
+            className="focus:outline-none rounded-2xl"
+          >
+            <LazyGuwon3DCanvas
+              animState={activeAnimState}
+              targetYawRef={targetYawRef}
+              pointerNormRef={pointerNormRef}
+              paused={isTabHidden}
+              className="w-[180px] h-[240px]"
+            />
           </div>
         </div>
       )}
 
-      {/* Open Drawer with Seated 3D Gu-won Perched on Top-Right Edge */}
+      {/* Clean Ask / Hot Tea Drawer (zero clipped sprite on top) */}
       {!isHidden && isOpen && (
-        <div className={`hidden lg:flex fixed bottom-6 right-6 ${dockZ} flex-col items-end pointer-events-none`}>
-          <div className="relative pointer-events-auto">
-            {/* Perched Sitting 3D Gu-won overlapping the drawer top-right corner */}
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              title="Click to return Gu-won to deck"
-              aria-label="Open Gu-won companion"
-              aria-expanded={true}
-              className="absolute -top-[96px] right-4 z-30 cursor-pointer focus:outline-none group transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97]"
-            >
-              <MascotSprite
-                pose="sit"
-                className="h-[116px] w-auto drop-shadow-[0_10px_20px_rgba(0,0,0,0.85)]"
-              />
-            </button>
-
-            <MascotDrawer
-              context={context}
-              activeTab={activeTab}
-              onTabChange={setActiveTab}
-              onMoodChange={setMood}
-              currentMood={mood}
-              roamEnabled={roamEnabled}
-              onToggleRoam={() => {
-                const next = !roamEnabled
-                setRoamEnabled(next)
-                savePrefs({ roam: next })
-              }}
-              onClose={() => setIsOpen(false)}
-              onHideMascot={() => {
-                setIsOpen(false)
-                setIsHidden(true)
-                savePrefs({ hidden: true })
-              }}
-            />
-          </div>
+        <div className={`hidden lg:flex fixed bottom-6 right-6 ${dockZ} pointer-events-none`}>
+          <MascotDrawer
+            context={context}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+            onMoodChange={setMood}
+            currentMood={mood}
+            roamEnabled={roamEnabled}
+            onToggleRoam={() => {
+              const next = !roamEnabled
+              setRoamEnabled(next)
+              savePrefs({ roam: next })
+            }}
+            onClose={() => setIsOpen(false)}
+            onHideMascot={() => {
+              setIsOpen(false)
+              setIsHidden(true)
+              savePrefs({ hidden: true })
+            }}
+          />
         </div>
       )}
     </>
