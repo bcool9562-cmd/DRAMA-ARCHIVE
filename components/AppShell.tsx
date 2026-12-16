@@ -1,5 +1,7 @@
 'use client'
 
+import DesktopMascotMount from '@/components/scenova-mascot/DesktopMascotMount'
+
 import { useState, useEffect, useLayoutEffect, useCallback } from 'react'
 import AuthScreen from '@/components/auth/AuthScreen'
 import TopNavbar from '@/components/nav/TopNavbar'
@@ -336,6 +338,9 @@ export default function AppShell() {
           onStackChange={handleNavStackChange}
         />
       )}
+
+      {/* PC-only Gu-won drama companion (lazy-loaded strictly at >= 1024px) */}
+      <DesktopMascotMount savedDramas={savedDramas} navStack={navStack} />
     </div>
   )
 }
