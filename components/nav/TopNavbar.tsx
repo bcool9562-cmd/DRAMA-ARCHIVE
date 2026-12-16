@@ -9,7 +9,7 @@ import {
   splitAlertsForNotifications,
   subscribeAiringAlerts,
 } from '@/lib/airing/store'
-import { ScenovaBrand } from '@/components/brand/ScenovaLogo'
+import { ScenovaLogo } from '@/components/BrandIcons'
 import { haptic } from '@/lib/haptics'
 
 interface TopNavbarProps {
@@ -76,8 +76,8 @@ export default function TopNavbar({
     <header
       className={`fixed top-0 left-0 right-0 z-50 pt-[env(safe-area-inset-top,0px)] h-[calc(4rem+env(safe-area-inset-top,0px))] w-full transition-all duration-300 ease-out select-none transform-gpu translate-z-0 ${
         isScrolled
-          ? 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-[#09090b]/80 border-b border-white/[0.08] shadow-[0_10px_30px_rgba(0,0,0,0.8)]'
-          : 'bg-[#09090b] border-b border-white/[0.08]'
+          ? 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-[#09090b]/85 border-b border-white/[0.08] shadow-[0_10px_30px_rgba(0,0,0,0.8)]'
+          : 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-[#09090b]/70 border-b border-white/[0.08]'
       }`}
     >
       {/* Inner centered container matches max-w-6xl mx-auto w-full px-6 */}
@@ -85,10 +85,10 @@ export default function TopNavbar({
         <button
           type="button"
           onClick={onLogoClick}
-          className="group inline-flex items-center hover:opacity-80 active:scale-[0.98] transition-all duration-200 cursor-pointer touch-manipulation text-left outline-none select-none py-1"
+          className="group inline-flex items-center hover:opacity-85 active:scale-[0.98] transition-all duration-200 cursor-pointer touch-manipulation text-left outline-none select-none py-1"
           aria-label="SCENOVA Home"
         >
-          <ScenovaBrand />
+          <ScenovaLogo />
         </button>
 
         {/* Right Controls: Airing Alerts & Lock Archive */}

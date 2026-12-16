@@ -3,7 +3,7 @@
 import { useState, FormEvent } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import SafeImage from '@/components/ui/SafeImage'
-import { ScenovaBrand } from '@/components/brand/ScenovaLogo'
+import { ScenovaLogo } from '@/components/BrandIcons'
 import { haptic } from '@/lib/haptics'
 
 export interface AuthScreenProps {
@@ -56,53 +56,70 @@ const ICONIC_DRAMAS_COL_3: DramaPoster[] = [
   { title: 'Dead-End Job', posterUrl: 'https://image.tmdb.org/t/p/w342/1yobke0bpfNOazuF9wW7QbM2GER.jpg' },
 ]
 
-const COL_4_DRAMAS: DramaPoster[] = [
-  ...ICONIC_DRAMAS_COL_2.slice(5),
-  ...ICONIC_DRAMAS_COL_1.slice(0, 5),
-]
-const COL_5_DRAMAS: DramaPoster[] = [
-  ...ICONIC_DRAMAS_COL_3.slice(4),
-  ...ICONIC_DRAMAS_COL_2.slice(0, 4),
-]
-
-// Duplicated 2x per column for gapless, seamless infinite scroll loops
+// 3 clean vertical moving columns (duplicated 2x per column for seamless infinite loops)
 const POSTER_WALL_COLUMNS = [
   {
     id: 'col1',
     items: [...ICONIC_DRAMAS_COL_1, ...ICONIC_DRAMAS_COL_1],
     direction: 'up' as const,
     duration: '44s',
-    visibilityClass: 'flex',
   },
   {
     id: 'col2',
     items: [...ICONIC_DRAMAS_COL_2, ...ICONIC_DRAMAS_COL_2],
     direction: 'down' as const,
     duration: '48s',
-    visibilityClass: 'flex',
   },
   {
     id: 'col3',
     items: [...ICONIC_DRAMAS_COL_3, ...ICONIC_DRAMAS_COL_3],
     direction: 'up' as const,
     duration: '42s',
-    visibilityClass: 'flex',
-  },
-  {
-    id: 'col4',
-    items: [...COL_4_DRAMAS, ...COL_4_DRAMAS],
-    direction: 'down' as const,
-    duration: '46s',
-    visibilityClass: 'hidden md:flex',
-  },
-  {
-    id: 'col5',
-    items: [...COL_5_DRAMAS, ...COL_5_DRAMAS],
-    direction: 'up' as const,
-    duration: '44s',
-    visibilityClass: 'hidden lg:flex',
   },
 ]
+
+function PosterWallGrid({
+  keyPrefix,
+  gridClass,
+  sizes,
+}: {
+  keyPrefix: string
+  gridClass: string
+  sizes: string
+}) {
+  return (
+    <div className={gridClass}>
+      {POSTER_WALL_COLUMNS.map((col, colIdx) => (
+        <div
+          key={`${keyPrefix}-${col.id}`}
+          className={`flex flex-col gap-3 sm:gap-5 ${
+            col.direction === 'up' ? 'animate-scroll-up' : 'animate-scroll-down'
+          } will-change-transform transform-gpu`}
+          style={{ animationDuration: col.duration }}
+        >
+          {col.items.map((drama, idx) => (
+            <div
+              key={`${keyPrefix}-${col.id}-${drama.title}-${idx}`}
+              className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111114] border border-white/[0.06] flex-shrink-0"
+            >
+              <SafeImage
+                src={drama.posterUrl}
+                alt={drama.title}
+                size="w342"
+                fill
+                unoptimized
+                loading="eager"
+                sizes={sizes}
+                className="object-cover"
+                priority={colIdx < 3 && idx < 4}
+              />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [password, setPassword] = useState('')
@@ -173,99 +190,90 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   }
 
   return (
-    <div className="relative min-h-screen w-full bg-[#09090b] text-white flex items-center justify-center overflow-hidden px-4 select-none selection:bg-white/20 selection:text-white">
-      {/* ── FULL-BLEED MOVING DRAMA POSTER WALL (NEUTRAL CHARCOAL VIGNETTE, ZERO PURPLE/PINK) ── */}
-      <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none select-none">
-        <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-5 px-3 sm:px-6 h-full w-full">
-          {POSTER_WALL_COLUMNS.map((col, colIdx) => (
-            <div
-              key={col.id}
-              className={`${col.visibilityClass} flex-col gap-3 sm:gap-5 ${
-                col.direction === 'up' ? 'animate-scroll-up' : 'animate-scroll-down'
-              } will-change-transform transform-gpu`}
-              style={{ animationDuration: col.duration }}
-            >
-              {col.items.map((drama, idx) => (
-                <div
-                  key={`${col.id}-${drama.title}-${idx}`}
-                  className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111114] border border-white/[0.06] flex-shrink-0"
-                >
-                  <SafeImage
-                    src={drama.posterUrl}
-                    alt={drama.title}
-                    size="w342"
-                    fill
-                    sizes="(max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
-                    className="object-cover"
-                    priority={colIdx < 3 && idx < 4}
-                  />
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-
-        {/* Neutral dark charcoal vignette keeping moving posters crisp and legible */}
+    <div className="relative min-h-screen w-full bg-[#09090b] text-white grid grid-cols-1 lg:grid-cols-12 overflow-hidden select-none selection:bg-white/20 selection:text-white">
+      {/* ── MOBILE (< 1024px) FULL-BLEED MOVING POSTER WALL (UNTOUCHED LAYOUT) ── */}
+      <div className="lg:hidden fixed inset-0 z-0 overflow-hidden pointer-events-none select-none">
+        <PosterWallGrid
+          keyPrefix="mob"
+          gridClass="grid grid-cols-3 gap-3 px-3 h-full w-full"
+          sizes="33vw"
+        />
         <div className="absolute inset-0 bg-black/65 pointer-events-none" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,rgba(9,9,11,0.55)_100%)] pointer-events-none" />
       </div>
 
-      {/* ── CENTERED QUIET FROSTED GLASS SHEET ── */}
-      <div
-        className={`relative z-10 w-full max-w-[360px] rounded-[24px] bg-[#111114]/90 backdrop-blur-2xl border border-white/[0.08] p-8 shadow-[0_32px_90px_rgba(0,0,0,0.85)] transition-all duration-300 ${
-          loading ? 'opacity-80 scale-[0.99]' : ''
-        }`}
-      >
-        <div className="flex justify-center mb-7">
-          <ScenovaBrand />
-        </div>
+      {/* ── DESKTOP PC (>= 1024px) LEFT SIDE-SPLIT MOVING POSTER WALL (lg:col-span-7) ── */}
+      <div className="hidden lg:block lg:col-span-7 h-screen overflow-hidden relative bg-[#09090b] pointer-events-none select-none">
+        <PosterWallGrid
+          keyPrefix="pc"
+          gridClass="grid grid-cols-3 gap-5 px-8 h-full w-full"
+          sizes="24vw"
+        />
+        {/* Smooth right-edge gradient melt into the right #09090b panel */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#09090b] z-10" />
+        {/* Smooth top & bottom edge fades */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#09090b] to-transparent z-10" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#09090b] to-transparent z-10" />
+      </div>
 
-        <div className="text-center">
-          <h1 className="text-xl font-semibold tracking-tight text-white">Subho</h1>
-          <p className="text-xs text-white/45 mt-1">Enter passcode</p>
-        </div>
-
-        <form onSubmit={handleUnlock} className="w-full">
-          <div className="mt-6 h-11 w-full rounded-xl bg-white/[0.05] border border-white/[0.1] focus-within:border-white/30 px-3.5 flex items-center gap-2 transition-colors">
-            <input
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="current-password"
-              autoFocus
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Passcode"
-              aria-label="Passcode"
-              className="w-full h-full bg-transparent text-left text-sm text-white placeholder:text-white/30 outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="text-white/35 hover:text-white/75 transition-colors p-1 -mr-1 cursor-pointer flex-shrink-0"
-              tabIndex={-1}
-              aria-label={showPassword ? 'Hide passcode' : 'Show passcode'}
-            >
-              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-            </button>
+      {/* ── RIGHT PANEL ON PC (lg:col-span-5) / CENTER SHEET ON MOBILE ── */}
+      <div className="lg:col-span-5 flex flex-col items-center justify-center min-h-screen px-4 lg:bg-[#09090b] lg:px-10 relative z-10">
+        <div
+          className={`w-full max-w-[360px] rounded-[24px] bg-[#111114]/90 backdrop-blur-2xl border border-white/[0.08] p-8 shadow-[0_32px_90px_rgba(0,0,0,0.85)] transition-all duration-300 ${
+            loading ? 'opacity-80 scale-[0.99]' : ''
+          }`}
+        >
+          <div className="flex justify-center mb-7">
+            <ScenovaLogo />
           </div>
 
-          {error && (
-            <p
-              key={errorCount}
-              role="alert"
-              className="mt-2.5 text-xs font-medium text-red-400 text-center animate-shake"
-            >
-              {error}
-            </p>
-          )}
+          <div className="text-center">
+            <h1 className="text-xl font-semibold tracking-tight text-white">Subho</h1>
+            <p className="text-xs text-white/45 mt-1">Enter passcode</p>
+          </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="mt-3 h-11 w-full rounded-xl bg-white hover:bg-white/90 active:scale-[0.985] text-[#09090b] text-sm font-semibold transition-all duration-150 disabled:opacity-60 flex items-center justify-center cursor-pointer"
-          >
-            {loading ? 'Unlocking…' : 'Unlock'}
-          </button>
-        </form>
+          <form onSubmit={handleUnlock} className="w-full">
+            <div className="mt-6 h-11 w-full rounded-xl bg-white/[0.05] border border-white/[0.1] focus-within:border-white/30 px-3.5 flex items-center gap-2 transition-colors">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                autoFocus
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Passcode"
+                aria-label="Passcode"
+                className="w-full h-full bg-transparent text-left text-sm text-white placeholder:text-white/30 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="text-white/35 hover:text-white/75 transition-colors p-1 -mr-1 cursor-pointer flex-shrink-0"
+                tabIndex={-1}
+                aria-label={showPassword ? 'Hide passcode' : 'Show passcode'}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+
+            {error && (
+              <p
+                key={errorCount}
+                role="alert"
+                className="mt-2.5 text-xs font-medium text-red-400 text-center animate-shake"
+              >
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="mt-3 h-11 w-full rounded-xl bg-white text-[#09090b] max-lg:hover:bg-white/90 lg:hover:bg-[#FF4D5A] lg:hover:text-white active:scale-[0.985] text-sm font-semibold transition-colors duration-200 disabled:opacity-60 flex items-center justify-center cursor-pointer"
+            >
+              {loading ? 'Unlocking…' : 'Unlock'}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   )

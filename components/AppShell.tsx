@@ -230,7 +230,17 @@ export default function AppShell() {
     <div className={`bg-[#09090b] relative min-h-screen overflow-x-hidden text-white ${modalOpen ? 'overflow-hidden' : ''}`}>
       <ToastContainer />
 
-      {/* Full-Width Solid #09090b Top Navbar Strip */}
+      {/* Subtle atmospheric gradient only behind Home / Explore; list tabs stay pure #09090b */}
+      {activeTab === 'search' && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute top-0 left-0 right-0 h-[560px] z-0 bg-[radial-gradient(ellipse_60%_45%_at_12%_0%,rgba(99,102,241,0.22),rgba(236,72,153,0.08)_45%,transparent_75%)] ${
+            modalOpen ? 'max-md:invisible' : ''
+          }`}
+        />
+      )}
+
+      {/* Full-Width Top Navbar Strip */}
       <TopNavbar
         onLogoClick={() => {
           handleTabChange('search')
