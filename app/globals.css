@@ -196,14 +196,11 @@ textarea {
   will-change: transform, opacity;
 }
 
-/* Home Explore Purple-Teal Aurora Glow Corner Sweep Entrance Animation (1.8s diagonal bloom from 0% 0%) */
-@keyframes cornerAuroraSweep {
+/* Home Explore Deep Indigo-Violet Corner Light-Up + Ambient Breathing */
+@keyframes cornerLightUp {
   0% {
     opacity: 0;
-    transform: scale3d(0.08, 0.18, 1);
-  }
-  30% {
-    opacity: 0.7;
+    transform: scale3d(0.75, 0.75, 1);
   }
   100% {
     opacity: 1;
@@ -211,10 +208,40 @@ textarea {
   }
 }
 
-.animate-aurora-sweep {
+@keyframes cornerBreathe {
+  0% {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+  45% {
+    opacity: 0.82;
+    transform: scale3d(0.98, 0.98, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale3d(1.05, 1.05, 1);
+  }
+}
+
+.animate-corner-lightup {
   transform-origin: 0% 0%;
-  animation: cornerAuroraSweep 1.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: cornerLightUp 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
+}
+
+.animate-corner-breathe {
+  transform-origin: 0% 0%;
+  animation: cornerBreathe 10s ease-in-out 1.8s infinite alternate;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-corner-lightup,
+  .animate-corner-breathe {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 /* Apple TV+ Modal Entrance & Ken-Burns Settle */

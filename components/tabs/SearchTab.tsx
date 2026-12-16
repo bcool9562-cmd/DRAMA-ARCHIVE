@@ -18,7 +18,6 @@ import MovingPosterWall from '@/components/wall/MovingPosterWall'
 import ReleaseRadarCard from '@/components/countdown/ReleaseRadarCard'
 import { haptic } from '@/lib/haptics'
 import { cancelPrefetchDrama, schedulePrefetchDrama } from '@/lib/drama/cache'
-import { ExploreIcon } from '@/components/BrandIcons'
 
 interface SearchTabProps {
   onOpenDrama: (id: number, preview?: Drama) => void
@@ -215,12 +214,9 @@ export default function SearchTab({
     <div className="relative z-10 flex flex-col min-h-screen bg-transparent">
       {/* 1. CLEAN EDITORIAL HEADER */}
       <header className="px-6 pt-6 sm:pt-8 pb-3 max-w-6xl mx-auto w-full">
-        <div className="flex items-center gap-3">
-          <ExploreIcon className="w-8 h-8 shrink-0" />
-          <h1 className="text-[32px] font-bold tracking-[-0.03em] text-white leading-none">
-            Explore
-          </h1>
-        </div>
+        <h1 className="text-[32px] font-bold tracking-[-0.03em] text-white leading-none">
+          Explore
+        </h1>
       </header>
 
       {/* 2. FLOATING iOS SPOTLIGHT SEARCH BAR */}

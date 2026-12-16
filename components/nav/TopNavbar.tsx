@@ -76,8 +76,8 @@ export default function TopNavbar({
     <header
       className={`fixed top-0 left-0 right-0 z-50 pt-[env(safe-area-inset-top,0px)] h-[calc(4rem+env(safe-area-inset-top,0px))] w-full transition-all duration-300 ease-out select-none transform-gpu translate-z-0 ${
         isScrolled
-          ? 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-[#09090b]/85 border-b border-white/[0.08] shadow-[0_10px_30px_rgba(0,0,0,0.8)]'
-          : 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-[#09090b]/70 border-b border-white/[0.08]'
+          ? 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-black/80 border-b border-white/[0.08] shadow-[0_10px_30px_rgba(0,0,0,0.8)]'
+          : 'max-md:backdrop-blur-md md:backdrop-blur-xl bg-black/50 border-b border-white/[0.06]'
       }`}
     >
       {/* Inner centered container matches max-w-6xl mx-auto w-full px-6 */}

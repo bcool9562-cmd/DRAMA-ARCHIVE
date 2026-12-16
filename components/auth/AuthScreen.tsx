@@ -81,10 +81,12 @@ const POSTER_WALL_COLUMNS = [
 function PosterWallGrid({
   keyPrefix,
   gridClass,
+  columnClass,
   sizes,
 }: {
   keyPrefix: string
   gridClass: string
+  columnClass?: string
   sizes: string
 }) {
   return (
@@ -92,7 +94,7 @@ function PosterWallGrid({
       {POSTER_WALL_COLUMNS.map((col, colIdx) => (
         <div
           key={`${keyPrefix}-${col.id}`}
-          className={`flex flex-col gap-3 sm:gap-5 ${
+          className={`flex flex-col gap-3 sm:gap-3.5 ${columnClass || ''} ${
             col.direction === 'up' ? 'animate-scroll-up' : 'animate-scroll-down'
           } will-change-transform transform-gpu`}
           style={{ animationDuration: col.duration }}
@@ -202,13 +204,16 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,rgba(9,9,11,0.55)_100%)] pointer-events-none" />
       </div>
 
-      {/* ── DESKTOP PC (>= 1024px) LEFT SIDE-SPLIT MOVING POSTER WALL (lg:col-span-7) ── */}
-      <div className="hidden lg:block lg:col-span-7 h-screen overflow-hidden relative bg-[#09090b] pointer-events-none select-none">
-        <PosterWallGrid
-          keyPrefix="pc"
-          gridClass="grid grid-cols-3 gap-5 px-8 h-full w-full"
-          sizes="24vw"
-        />
+      {/* ── DESKTOP PC (>= 1024px) LEFT SIDE-SPLIT COMPACT MOVING POSTER WALL (lg:col-span-7) ── */}
+      <div className="hidden lg:flex lg:col-span-7 h-screen overflow-hidden relative bg-[#09090b] items-start justify-center px-6 pointer-events-none select-none">
+        <div className="relative h-full w-full max-w-[560px] flex justify-center">
+          <PosterWallGrid
+            keyPrefix="pc"
+            gridClass="grid grid-cols-3 gap-3.5 h-full"
+            columnClass="w-[150px] xl:w-[168px]"
+            sizes="170px"
+          />
+        </div>
         {/* Smooth right-edge gradient melt into the right #09090b panel */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#09090b] z-10" />
         {/* Smooth top & bottom edge fades */}

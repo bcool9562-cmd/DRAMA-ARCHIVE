@@ -12,6 +12,7 @@ import NotificationSheet from '@/components/notifications/NotificationSheet'
 import NavStackModal, { type StackItem } from '@/components/nav/NavStackModal'
 import ToastContainer from '@/components/Toast'
 import { getSavedDramasSync, onArchiveSync, fetchArchive, type UserDrama } from '@/lib/supabase/archive'
+import { WATCHLIST_ICON_URI, WATCHING_ICON_URI, FINISHED_ICON_URI } from '@/lib/tab-icons'
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
@@ -166,6 +167,16 @@ export default function AppShell() {
       .catch(() => {})
   }, [])
 
+  // Pre-decode inlined tab icons on mount so tab switches render icons at 0ms with zero flash
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    for (const src of [WATCHLIST_ICON_URI, WATCHING_ICON_URI, FINISHED_ICON_URI]) {
+      const img = new window.Image()
+      img.src = src
+      void img.decode?.().catch(() => {})
+    }
+  }, [])
+
   // Keep shared SWR airing alerts warm on mount and in sync with archive mutations
   useEffect(() => {
     void import('@/lib/airing/store').then(({ ensureAiringAlerts }) =>
@@ -227,17 +238,27 @@ export default function AppShell() {
   const modalOpen = navDepth > 0 || navStack.length > 0
 
   return (
-    <div className={`bg-[#09090b] relative min-h-screen overflow-x-hidden text-white ${modalOpen ? 'overflow-hidden' : ''}`}>
+    <div className={`${activeTab === 'search' ? 'bg-[#000000]' : 'bg-[#09090b]'} relative min-h-screen overflow-x-hidden text-white ${modalOpen ? 'overflow-hidden' : ''}`}>
       <ToastContainer />
 
-      {/* Subtle atmospheric gradient only behind Home / Explore; list tabs stay pure #09090b */}
+      {/* Deep indigo-violet corner light-up + gentle breathing drift on Home / Explore ONLY */}
       {activeTab === 'search' && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute top-0 left-0 right-0 h-[560px] z-0 bg-[radial-gradient(ellipse_60%_45%_at_12%_0%,rgba(99,102,241,0.22),rgba(236,72,153,0.08)_45%,transparent_75%)] ${
+          className={`pointer-events-none fixed inset-0 overflow-hidden z-0 ${
             modalOpen ? 'max-md:invisible' : ''
           }`}
-        />
+        >
+          <div className="absolute inset-0 animate-corner-lightup">
+            <div
+              className="absolute inset-0 animate-corner-breathe"
+              style={{
+                background:
+                  'radial-gradient(ellipse 72% 58% at 0% 0%, rgba(88, 56, 188, 0.42) 0%, rgba(59, 43, 145, 0.24) 36%, transparent 68%), radial-gradient(ellipse 46% 40% at 14% 6%, rgba(109, 72, 214, 0.16) 0%, transparent 62%)',
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {/* Full-Width Top Navbar Strip */}

@@ -4,7 +4,7 @@ import { getUserDramas, moveDrama, removeDrama, onArchiveSync, getSavedDramasSyn
 import { Play, CheckCircle, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import DramaCard from '@/components/drama/DramaCard'
-import { WatchingIcon } from '@/components/BrandIcons'
+import { WATCHING_ICON_URI } from '@/lib/tab-icons'
 import { haptic } from '@/lib/haptics'
 
 interface WatchingTabProps {
@@ -67,8 +67,18 @@ export default function WatchingTab({ onOpenDrama, activeCount }: WatchingTabPro
     <div className="relative min-h-[calc(100vh-4rem)] w-full bg-[#09090b]">
       <div className="relative w-full max-w-7xl mx-auto px-6 sm:px-10 py-6 pb-24 flex flex-col gap-6">
         <div className="relative z-10 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <WatchingIcon className="w-8 h-8 shrink-0" />
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-[12px] overflow-hidden bg-white/[0.04] ring-1 ring-white/[0.12] shadow-[0_8px_20px_rgba(0,0,0,0.55)] shrink-0">
+              <img
+                src={WATCHING_ICON_URI}
+                alt=""
+                width={128}
+                height={128}
+                loading="eager"
+                decoding="sync"
+                className="w-full h-full object-cover select-none"
+              />
+            </div>
             <div>
               <h2 className="text-xl font-bold tracking-tight text-white">Currently Watching</h2>
               <p className="text-xs text-white/45">Active series & upcoming episodes</p>
