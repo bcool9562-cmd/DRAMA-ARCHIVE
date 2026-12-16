@@ -62,19 +62,22 @@ const POSTER_WALL_COLUMNS = [
     id: 'col1',
     items: [...ICONIC_DRAMAS_COL_1, ...ICONIC_DRAMAS_COL_1],
     direction: 'up' as const,
-    duration: '44s',
+    duration: '42s',
+    offsetClass: '',
   },
   {
     id: 'col2',
     items: [...ICONIC_DRAMAS_COL_2, ...ICONIC_DRAMAS_COL_2],
     direction: 'down' as const,
-    duration: '48s',
+    duration: '46s',
+    offsetClass: 'lg:-mt-20',
   },
   {
     id: 'col3',
     items: [...ICONIC_DRAMAS_COL_3, ...ICONIC_DRAMAS_COL_3],
     direction: 'up' as const,
-    duration: '42s',
+    duration: '40s',
+    offsetClass: 'lg:-mt-10',
   },
 ]
 
@@ -82,19 +85,23 @@ function PosterWallGrid({
   keyPrefix,
   gridClass,
   columnClass,
+  tileClass,
   sizes,
+  staggered = false,
 }: {
   keyPrefix: string
   gridClass: string
   columnClass?: string
+  tileClass?: string
   sizes: string
+  staggered?: boolean
 }) {
   return (
     <div className={gridClass}>
       {POSTER_WALL_COLUMNS.map((col, colIdx) => (
         <div
           key={`${keyPrefix}-${col.id}`}
-          className={`flex flex-col gap-3 sm:gap-3.5 ${columnClass || ''} ${
+          className={`flex flex-col ${columnClass || ''} ${staggered ? col.offsetClass : ''} ${
             col.direction === 'up' ? 'animate-scroll-up' : 'animate-scroll-down'
           } will-change-transform transform-gpu`}
           style={{ animationDuration: col.duration }}
@@ -102,7 +109,9 @@ function PosterWallGrid({
           {col.items.map((drama, idx) => (
             <div
               key={`${keyPrefix}-${col.id}-${drama.title}-${idx}`}
-              className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111114] border border-white/[0.06] flex-shrink-0"
+              className={`relative aspect-[2/3] w-full overflow-hidden bg-[#111114] border border-white/[0.06] flex-shrink-0 ${
+                tileClass || 'rounded-xl'
+              }`}
             >
               <SafeImage
                 src={drama.posterUrl}
@@ -192,92 +201,106 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   }
 
   return (
-    <div className="relative min-h-screen w-full bg-[#09090b] text-white grid grid-cols-1 lg:grid-cols-12 overflow-hidden select-none selection:bg-white/20 selection:text-white">
+    <div className="relative min-h-screen w-full bg-[#09090b] text-white flex flex-col lg:flex-row overflow-hidden select-none selection:bg-white/20 selection:text-white">
       {/* ── MOBILE (< 1024px) FULL-BLEED MOVING POSTER WALL (UNTOUCHED LAYOUT) ── */}
       <div className="lg:hidden fixed inset-0 z-0 overflow-hidden pointer-events-none select-none">
         <PosterWallGrid
           keyPrefix="mob"
           gridClass="grid grid-cols-3 gap-3 px-3 h-full w-full"
+          columnClass="gap-3"
           sizes="33vw"
         />
         <div className="absolute inset-0 bg-black/65 pointer-events-none" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,rgba(9,9,11,0.55)_100%)] pointer-events-none" />
       </div>
 
-      {/* ── DESKTOP PC (>= 1024px) LEFT SIDE-SPLIT COMPACT MOVING POSTER WALL (lg:col-span-7) ── */}
-      <div className="hidden lg:flex lg:col-span-7 h-screen overflow-hidden relative bg-[#09090b] items-start justify-center px-6 pointer-events-none select-none">
-        <div className="relative h-full w-full max-w-[560px] flex justify-center">
-          <PosterWallGrid
-            keyPrefix="pc"
-            gridClass="grid grid-cols-3 gap-3.5 h-full"
-            columnClass="w-[150px] xl:w-[168px]"
-            sizes="170px"
-          />
-        </div>
-        {/* Smooth right-edge gradient melt into the right #09090b panel */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#09090b] z-10" />
-        {/* Smooth top & bottom edge fades */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#09090b] to-transparent z-10" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#09090b] to-transparent z-10" />
+      {/* ── DESKTOP PC (>= 1024px) FAR-LEFT STAGGERED MOVING POSTER SHOWCASE (~44% VIEWPORT) ── */}
+      <div className="hidden lg:block w-[46%] xl:w-[44%] min-w-[560px] max-w-[660px] h-screen overflow-hidden relative left-0 pl-8 pr-2 bg-[#09090b] pointer-events-none select-none flex-shrink-0">
+        <PosterWallGrid
+          keyPrefix="pc"
+          gridClass="flex items-start gap-5 h-full"
+          columnClass="gap-5 w-[175px] xl:w-[195px] flex-shrink-0"
+          tileClass="rounded-2xl shadow-lg border-0"
+          staggered
+          sizes="195px"
+        />
+        {/* Smooth right-edge, top, and bottom gradient fades into #09090b */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-24 bg-gradient-to-r from-transparent to-[#09090b] z-10" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#09090b]/60 to-transparent z-10" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#09090b] via-[#09090b]/75 to-transparent z-10" />
       </div>
 
-      {/* ── RIGHT PANEL ON PC (lg:col-span-5) / CENTER SHEET ON MOBILE ── */}
-      <div className="lg:col-span-5 flex flex-col items-center justify-center min-h-screen px-4 lg:bg-[#09090b] lg:px-10 relative z-10">
+      {/* ── RIGHT PANEL ON PC (flex-1) / CENTER SHEET ON MOBILE ── */}
+      <div className="w-full lg:flex-1 flex flex-col items-center justify-center min-h-screen px-4 lg:bg-[#09090b] lg:px-10 relative z-10">
+        {/* Subtle atmospheric radial glow behind the right side on PC */}
         <div
-          className={`w-full max-w-[360px] rounded-[24px] bg-[#111114]/90 backdrop-blur-2xl border border-white/[0.08] p-8 shadow-[0_32px_90px_rgba(0,0,0,0.85)] transition-all duration-300 ${
-            loading ? 'opacity-80 scale-[0.99]' : ''
-          }`}
-        >
-          <div className="flex justify-center mb-7">
-            <ScenovaLogo />
+          aria-hidden="true"
+          className="hidden lg:block pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_62%_48%_at_50%_46%,rgba(225,29,72,0.09),rgba(88,56,188,0.07)_45%,transparent_75%)]"
+        />
+
+        <div className="w-full flex flex-col items-center lg:-translate-y-6 relative z-10">
+          {/* Desktop SCENOVA logo & bold display wordmark cleanly ABOVE the Lock card */}
+          <div className="hidden lg:flex justify-center mb-7">
+            <ScenovaLogo size="lg" />
           </div>
 
-          <div className="text-center">
-            <h1 className="text-xl font-semibold tracking-tight text-white">Subho</h1>
-            <p className="text-xs text-white/45 mt-1">Enter passcode</p>
-          </div>
-
-          <form onSubmit={handleUnlock} className="w-full">
-            <div className="mt-6 h-11 w-full rounded-xl bg-white/[0.05] border border-white/[0.1] focus-within:border-white/30 px-3.5 flex items-center gap-2 transition-colors">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                autoFocus
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Passcode"
-                aria-label="Passcode"
-                className="w-full h-full bg-transparent text-left text-sm text-white placeholder:text-white/30 outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                className="text-white/35 hover:text-white/75 transition-colors p-1 -mr-1 cursor-pointer flex-shrink-0"
-                tabIndex={-1}
-                aria-label={showPassword ? 'Hide passcode' : 'Show passcode'}
-              >
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
+          <div
+            className={`w-full max-w-[360px] rounded-[24px] bg-[#111114]/90 backdrop-blur-2xl border border-white/[0.08] p-8 shadow-[0_32px_90px_rgba(0,0,0,0.85)] transition-all duration-300 ${
+              loading ? 'opacity-80 scale-[0.99]' : ''
+            }`}
+          >
+            {/* Mobile-only logo inside card */}
+            <div className="flex lg:hidden justify-center mb-7">
+              <ScenovaLogo size="sm" />
             </div>
 
-            {error && (
-              <p
-                key={errorCount}
-                role="alert"
-                className="mt-2.5 text-xs font-medium text-red-400 text-center animate-shake"
-              >
-                {error}
-              </p>
-            )}
+            <div className="text-center">
+              <h1 className="text-xl font-semibold tracking-tight text-white">Subho</h1>
+              <p className="text-xs text-white/45 mt-1">Enter passcode</p>
+            </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="mt-3 h-11 w-full rounded-xl bg-white text-[#09090b] max-lg:hover:bg-white/90 lg:hover:bg-[#FF4D5A] lg:hover:text-white active:scale-[0.985] text-sm font-semibold transition-colors duration-200 disabled:opacity-60 flex items-center justify-center cursor-pointer"
-            >
-              {loading ? 'Unlocking…' : 'Unlock'}
-            </button>
-          </form>
+            <form onSubmit={handleUnlock} className="w-full">
+              <div className="mt-6 h-11 w-full rounded-xl bg-white/[0.05] border border-white/[0.1] focus-within:border-white/30 px-3.5 flex items-center gap-2 transition-colors">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  autoFocus
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Passcode"
+                  aria-label="Passcode"
+                  className="w-full h-full bg-transparent text-left text-sm text-white placeholder:text-white/30 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="text-white/35 hover:text-white/75 transition-colors p-1 -mr-1 cursor-pointer flex-shrink-0"
+                  tabIndex={-1}
+                  aria-label={showPassword ? 'Hide passcode' : 'Show passcode'}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+
+              {error && (
+                <p
+                  key={errorCount}
+                  role="alert"
+                  className="mt-2.5 text-xs font-medium text-red-400 text-center animate-shake"
+                >
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="mt-3 h-11 w-full rounded-xl bg-white text-[#09090b] hover:bg-white/90 active:scale-[0.985] text-sm font-semibold transition-all duration-150 disabled:opacity-60 flex items-center justify-center cursor-pointer"
+              >
+                {loading ? 'Unlocking…' : 'Unlock'}
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     </div>

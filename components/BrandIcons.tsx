@@ -2,46 +2,47 @@
 
 interface ScenovaLogoProps {
   className?: string
+  size?: 'sm' | 'md' | 'lg'
 }
 
 /**
- * SCENOVA Monochrome & Crimson-Accent Cinema Aperture Brand Mark
+ * SCENOVA Brand Emblem + Heavy Unbounded Wordmark
  *
- * Geometric angled S-frame mark framed by viewfinder brackets with a subtle crimson corner accent.
+ * Crisp circular cinema-lens aperture emblem paired with bold Unbounded display typography.
  */
-export function ScenovaLogo({ className = '' }: ScenovaLogoProps) {
+export function ScenovaLogo({ className = '', size = 'md' }: ScenovaLogoProps) {
+  const iconSize = size === 'lg' ? 'w-9 h-9' : size === 'sm' ? 'w-7 h-7' : 'w-8 h-8'
+  const svgSize = size === 'lg' ? 'w-5 h-5' : size === 'sm' ? 'w-4 h-4' : 'w-[18px] h-[18px]'
+  const textSize =
+    size === 'lg'
+      ? 'text-[26px] xl:text-[28px]'
+      : size === 'sm'
+      ? 'text-[18px]'
+      : 'text-[22px]'
+
   return (
-    <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        className="w-6 h-6 shrink-0 text-white"
-        aria-hidden="true"
+    <span className={`inline-flex items-center gap-3 select-none ${className}`}>
+      <span
+        className={`${iconSize} rounded-full bg-gradient-to-tr from-[#e11d48] to-[#f472b6] flex items-center justify-center flex-shrink-0 shadow-sm`}
       >
-        {/* Top-right crimson cinema-aperture bracket */}
-        <path
-          d="M16.5 4H19a1.5 1.5 0 0 1 1.5 1.5V8"
-          stroke="#E11D48"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {/* Bottom-left muted monochrome viewfinder bracket */}
-        <path
-          d="M7.5 20H5a1.5 1.5 0 0 1-1.5-1.5V16"
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
           stroke="currentColor"
-          strokeWidth="1.9"
+          strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          strokeOpacity="0.45"
-        />
-        {/* Crisp stylized geometric S cinema blade */}
-        <path
-          d="M6.25 7.4A2.4 2.4 0 0 1 8.65 5h7.6l-1.75 2.25h-5.7a.45.45 0 0 0-.45.45v1.9c0 .2.13.37.32.43l7.75 2.45a2.5 2.5 0 0 1 1.73 2.38v1.14a2.4 2.4 0 0 1-2.4 2.4H8l1.75-2.25h5.7a.45.45 0 0 0 .45-.45v-1.7a.45.45 0 0 0-.31-.43l-7.75-2.44A2.5 2.5 0 0 1 6.25 8.8V7.4z"
-          fill="currentColor"
-        />
-      </svg>
-      <span className="text-[16px] font-bold tracking-[0.14em] text-white uppercase leading-none">
+          className={`${svgSize} text-white`}
+          aria-hidden="true"
+        >
+          <path d="M 6.5 11.5 A 5.5 5.5 0 1 1 17.5 12" />
+          <path d="M 17.5 12.5 A 5.5 5.5 0 1 1 6.5 12" />
+          <path d="M 7.5 16.5 L 16.5 7.5" />
+        </svg>
+      </span>
+      <span
+        className={`font-[family-name:var(--font-unbounded)] ${textSize} font-black tracking-tight leading-none text-white`}
+      >
         SCENOVA
       </span>
     </span>
